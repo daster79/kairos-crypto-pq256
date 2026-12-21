@@ -1,0 +1,12 @@
+Kairos Crypto PQ-256 (Kairos Rails Cryptography Family)
+Copyright (c) 2026 Kairos Rails Cryptography Contributors
+
+Licensed under the MIT License (see LICENSE).
+
+Implemented public cryptographic standards:
+  - NIST FIPS 180-4: Secure Hash Standard (SHA-256)
+  - NIST FIPS 202: SHA-3 Standard (SHA3-256)
+  - NIST FIPS 203: Module-Lattice-Based Key-Encapsulation Mechanism Standard (ML-KEM-1024)
+  - NIST SP 800-38D: Galois/Counter Mode (AES-256-GCM)
+  - NIST FIPS 186-5 / SEC 1 v2.0: Elliptic Curve Digital Signature Algorithm (NIST P-256)
+  - IETF RFC 6962 / RFC 9162: Certificate Transparency Merkle Hash Trees

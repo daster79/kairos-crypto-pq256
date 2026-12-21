@@ -1,0 +1,30 @@
+cff-version: 1.2.0
+message: "If you use this software, specification, or benchmark suite in research or production documentation, please cite it as below."
+type: software
+title: "kairos-crypto-pq256: Hardware-Accelerated SHA-256, Hybrid ML-KEM-1024 + P-256 Quantum-256 Envelopes, Canonical Key IDs, and RFC 6962 Merkle Audit Engine"
+version: 0.1.0
+date-released: 2026-12-21
+license: MIT
+authors:
+  - name: "Kairos Rails Cryptography Contributors"
+keywords:
+  - post-quantum-cryptography
+  - ml-kem-1024
+  - fips-203
+  - sha256
+  - armv8-crypto
+  - merkle-tree
+  - rfc-6962
+  - rfc-9162
+  - p-256
+  - low-s-ecdsa
+  - aes-256-gcm
+abstract: >-
+  Clean-room, zero-dependency, MIT-licensed multi-language reference implementation
+  and formal specification of the Kairos Rails Cryptography PQ-256 stack:
+  ARMv8.2 hardware-accelerated FIPS 180-4 SHA-256 with portable C11 fallback,
+  Hybrid Post-Quantum Quantum-256 authenticated envelopes (ML-KEM-1024 + ECDH-P256
+  + SHA3-256 combiner + AES-256-GCM + canonical P-256 Low-S), bidirectional
+  canonical P-256 Key IDs (v2PublicKeyId <-> compressed SEC1 hex), unambiguous
+  uint32be transcript framing, deterministic SHA-256 anti-Sybil audit bucketing,
+  and an RFC 6962 / RFC 9162 tamper-evident Merkle audit log engine in Go and C++20.

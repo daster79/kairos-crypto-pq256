@@ -1,0 +1,176 @@
+{
+  "schema_version": "kairos-crypto-pq256/vectors/v2",
+  "license": "MIT",
+  "sha256_fips_180_4_kats": [
+    {
+      "name": "empty-string-and-rfc6962-empty-root",
+      "input_utf8": "",
+      "sha256_hex": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "nist-1block-abc",
+      "input_utf8": "abc",
+      "sha256_hex": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    },
+    {
+      "name": "nist-2block-56b",
+      "input_utf8": "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq",
+      "sha256_hex": "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1"
+    }
+  ],
+  "p256_identity_exchange": {
+    "domain": "kairos-rails/identity-exchange-test/v1",
+    "payload_utf8": "Public P-256 fixture for identity exchange.",
+    "valid": [
+      {
+        "name": "even-y-with-leading-zero-coordinate",
+        "compressed_sec1_hex": "02cc6e4197344fd7b7a1bd907e1f7225cdde8630d2da6f2fce009697948fee8fcb",
+        "v2_public_key_id": "BMxuQZc0T9e3ob2Qfh9yJc3ehjDS2m8vzgCWl5SP7o_LABxK3btdX6BTRDGBP14V8uHkqVpQovTMlisq5hC-WuI",
+        "signature_low_s_b64": "YxZXh1h6JrsMe4pj8Ml8kHbxd4sK2EHIcnHydSFG0wZsiMkqwTQId_lWAeALwor0ycPf22HBWibkhpd96jZhGA"
+      },
+      {
+        "name": "odd-y",
+        "compressed_sec1_hex": "039da00d339e387b08071ffdeba8d00b9efec42a10d1de072b22d40e9a1cd7537f",
+        "v2_public_key_id": "BJ2gDTOeOHsIBx_966jQC57-xCoQ0d4HKyLUDpoc11N_u6Zk3HbnR6lqi5na6XmBhpe-j3JensSSMK92TkOs15U",
+        "signature_low_s_b64": "CbkTVaRIO9S4oWZ88f95ftDreaP1r0RVuJYAkuv6bUc6nud_uQXBMr7_gHv3V2yWHnzWILB9gYlCGDuyVNIIFA"
+      }
+    ],
+    "invalid_compressed_sec1_hex": [
+      "02CC6E4197344FD7B7A1BD907E1F7225CDDE8630D2DA6F2FCE009697948FEE8FCB",
+      "02cc6e4197344fd7b7a1bd907e1f7225cdde8630d2da6f2fce009697948fee8f",
+      "04cc6e4197344fd7b7a1bd907e1f7225cdde8630d2da6f2fce009697948fee8fcb",
+      "00",
+      "02ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+    ],
+    "invalid_v2_public_key_id": [
+      "BMxuQZc0T9e3ob2Qfh9yJc3ehjDS2m8vzgCWl5SP7o_LABxK3btdX6BTRDGBP14V8uHkqVpQovTMlisq5hC-WuI=",
+      "BMxuQZc0T9e3ob2Qfh9yJc3ehjDS2m8vzgCWl5SP7o_LABxK3btdX6BTRDGBP14V8uHkqVpQovTMlisq5hC-WuJ",
+      "BsxuQZc0T9e3ob2Qfh9yJc3ehjDS2m8vzgCWl5SP7o_LABxK3btdX6BTRDGBP14V8uHkqVpQovTMlisq5hC-WuI",
+      "BAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "BP____________________________________________________________________________________8"
+    ]
+  },
+  "canonical_framing_uint32be": [
+    {
+      "name": "boundary-shift-ab-c",
+      "fields_utf8": ["ab", "c"],
+      "framed_hex": "0000000261620000000163"
+    },
+    {
+      "name": "boundary-shift-a-bc",
+      "fields_utf8": ["a", "bc"],
+      "framed_hex": "0000000161000000026263"
+    },
+    {
+      "name": "pipe-injection-left",
+      "fields_utf8": ["a|b", "c"],
+      "framed_hex": "00000003617c620000000163"
+    },
+    {
+      "name": "pipe-injection-right",
+      "fields_utf8": ["a", "b|c"],
+      "framed_hex": "000000016100000003627c63"
+    }
+  ],
+  "deterministic_audit_buckets": {
+    "domain": "kairos/audit-bucket/v2",
+    "bps_denominator": 10000,
+    "cases": [
+      {
+        "namespace": "kairos-open-mesh",
+        "genesis_id": "genesis-2026-v2",
+        "job_id": "job-000001",
+        "worker_id": "worker-alpha",
+        "epoch_entropy": "epoch-2026-12-21",
+        "sha256_hex": "dd8213b9f9a969d1cc1dc65a5a6e0c88de0f0ac633c647bcc78bff2df680f193",
+        "bucket_bps": 6097
+      },
+      {
+        "namespace": "kairos-open-mesh",
+        "genesis_id": "genesis-2026-v2",
+        "job_id": "job-000002",
+        "worker_id": "worker-alpha",
+        "epoch_entropy": "epoch-2026-12-21",
+        "sha256_hex": "ec380a743163b6efa2ea98f414bcc43df1e231afbcea1dc339ed01ca9a3c5bbf",
+        "bucket_bps": 2207
+      },
+      {
+        "namespace": "room|1",
+        "genesis_id": "gen",
+        "job_id": "job",
+        "worker_id": "worker",
+        "epoch_entropy": "ep",
+        "sha256_hex": "f03478fe73edaf7a2b8b7bcee7c54a0f7ca8b32c3da8e0a96285a36b278c3ef1",
+        "bucket_bps": 1850
+      },
+      {
+        "namespace": "room",
+        "genesis_id": "1|gen",
+        "job_id": "job",
+        "worker_id": "worker",
+        "epoch_entropy": "ep",
+        "sha256_hex": "60d1f58f00b50ee3ec787bf58e7daec87bb37a4da40b5daa610c8fdaee945dfa",
+        "bucket_bps": 3235
+      }
+    ]
+  },
+  "rfc6962_merkle": {
+    "leaf_template": "kairos-vector-leaf-{i}",
+    "roots_by_size": {
+      "0": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "1": "f9cad2d014d1a8deb51351ad22520194249d03c04b825211b9c51425a691621a",
+      "2": "c46b64a82150bcc5a38939c82561b2334228d56ba1d32dc1e44e2f6c68432554",
+      "3": "91919717067c0f8e5fb1798af7241ec50df05f4d05bdab985d5377e69bc96c2b",
+      "4": "5a7e4738676a99c1aa0ec98f6e0698eba6fe304f2a80be1605f265c9ed29a048",
+      "5": "5d443668937397427032201d1ad1153223090b0c1fdbcf104482983bd5ffd34c",
+      "7": "55b16a5af49b127aeff2d382f7b88f4d81ae6e8cadff40453afda36a79706b28",
+      "8": "ec2bcee5251ab2cfac50d3295605189b0439b414676c6864bd60f7556a2ccf72",
+      "9": "ed577a3baff105f61ac3ac67e80212d83cd1a45f3bc6863154c0d4542ec8c94a",
+      "16": "56371ca79282e920b71d5a3d818c5dbc90efac63d9682dbd62b971b9862cd31b",
+      "17": "10e6cf1d62d29359f813241d9db6e157587059bf87181e2d6f0fb231b44128dc",
+      "100": "20faa2604d9bd7c1ad97341242c1d19fd5e5c221997490167c952e455a2e4922"
+    },
+    "inclusion_proof": {
+      "leaf_index": 37,
+      "tree_size": 100,
+      "hashes_hex": [
+        "3b7591ca48d24a866aab968f92ff78bb622576525cc5c5b4ef6b097b8a700f3a",
+        "9c375783d6716ddd45f41197f2caa4d7c04e6fbc6680440810817aaf0eb37de2",
+        "63d81d40e9dacc5607d961bccdc4c4e2ba038dff60aee45fe828d0dff2f7c8bf",
+        "f7219d9f9914faad47057ef78cc33f286f60425c5ff0e23488e5b811db6bf3c3",
+        "1c6f82beb87e7076ebac2fb7d6113bfe46d01e54f928a99444722f2c1e67bfde",
+        "535489943accdc438ffb3f2caf70225a3ea43a5b69be079a557d2f9f3cc7917c",
+        "5ac55f2b0ac2d295389281e1bb27ecd406fd1f3dbea142b5b8238cacd3405a95"
+      ]
+    },
+    "consistency_proof": {
+      "old_size": 33,
+      "new_size": 100,
+      "hashes_hex": [
+        "caee096945142f608c473bbf79ac1378d0c083bfd2993914acd9b825aacae368",
+        "2a8d5f7e9471ac18498430ee31d27da286a306ea5b7632052d00d454e7dbfc14",
+        "82a6d693c36482a57e81a3b15755b10052776cf7ad2230f6af8310c30f1c2576",
+        "0d223314d7dae9c04f45cd2574053d72d7722f45b724fa8b292e2be4bd4df24a",
+        "f7219d9f9914faad47057ef78cc33f286f60425c5ff0e23488e5b811db6bf3c3",
+        "1c6f82beb87e7076ebac2fb7d6113bfe46d01e54f928a99444722f2c1e67bfde",
+        "535489943accdc438ffb3f2caf70225a3ea43a5b69be079a557d2f9f3cc7917c",
+        "5ac55f2b0ac2d295389281e1bb27ecd406fd1f3dbea142b5b8238cacd3405a95"
+      ]
+    }
+  },
+  "quantum256_hybrid_kdf": {
+    "suite": "ML-KEM-1024+ECDH-P256+SHA3-256+AES-256-GCM+Kairos-LowS",
+    "recipient_id_domain": "kairos/quantum256/recipient-id/v2",
+    "kdf_domain": "kairos/quantum256/hybrid-kdf/v2",
+    "mlkem_pub_pattern": "(i * 13 + 7) & 0xff for i in 0..1567",
+    "ecdh_pub_pattern": "0x04 || ((i * 17 + 3) & 0xff for i in 0..63)",
+    "pq_shared_secret_pattern": "i for i in 0..31",
+    "classical_shared_secret_pattern": "0xff - i for i in 0..31",
+    "mlkem_ct_pattern": "(i * 29 + 11) & 0xff for i in 0..1567",
+    "eph_pub_pattern": "0x04 || ((i * 23 + 5) & 0xff for i in 0..63)",
+    "sender_v2_public_key_id": "BMxuQZc0T9e3ob2Qfh9yJc3ehjDS2m8vzgCWl5SP7o_LABxK3btdX6BTRDGBP14V8uHkqVpQovTMlisq5hC-WuI",
+    "aad_utf8": "kairos/vector/aad/v2",
+    "expected_recipient_key_hash_hex": "8eb8d9b0445f138b4dd4620ca200607e84f8cd190ee9e09c50c0188c73c8c2fc",
+    "expected_hybrid_aead_key_hex": "4e45e7bba14b5fc1a3a08e9be7306ebab2302c2d81d9d133e85e53c556cef1af"
+  }
+}

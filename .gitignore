@@ -1,0 +1,24 @@
+# Compiled binaries & build artifacts
+c11-hw-sha256/kairos_sha256_bench
+c11-hw-sha256/kairos_sha256_bench_scalar
+cpp20-merkle/kairos_merkle_1m
+cpp20-merkle/kairos_merkle_1m_asan
+cpp20-merkle/kairos_merkle_1m_scalar
+*.o
+*.a
+*.so
+*.dylib
+*.out
+*.dSYM/
+
+# Go test & coverage artifacts
+*.test
+coverage.out
+coverage.html
+
+# OS & editor files
+.DS_Store
+*.swp
+*~
+.vscode/
+.idea/
