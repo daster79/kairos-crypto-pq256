@@ -12,10 +12,10 @@ Modern peer-to-peer compute fabrics, distributed audit logs, and edge/IoT networ
 
 This paper presents **Kairos Crypto PQ-256** (`kairos-crypto-pq256`), a zero-dependency, MIT-licensed specification and polyglot reference implementation addressing all four requirements with standard NIST and IETF primitives:
 
-1. **ARMv8-A Hardware-Pipelined FIPS 180-4 SHA-256 (`FEAT_SHA256`)** (`vsha256hq_u32` / `vsha256h2q_u32` / `vsha256su0q_u32` / `vsha256su1q_u32`) with portable ISO C11 fallback, achieving **13.772 GiB/s** (`14,102.7 MiB/s`, **34.20x** vs single-thread scalar C11) and **113.91M RFC 6962 interior nodes/sec** on consumer 8-core ARM64 silicon (Apple M4).
-2. **Hybrid Post-Quantum Quantum-256 Authenticated Envelopes** combining **NIST FIPS 203 `ML-KEM-1024`** (Category 5) + **ECDH NIST P-256** + an injective length-prefixed **FIPS 202 `SHA3-256`** KEM combiner + **`AES-256-GCM`** + canonical **P-256 Low-S** signatures with mandatory constant-time sender pinning and explicit secret zeroization, achieving **378.33 MB/s Seal** and **280.46 MB/s Open** on 64 KiB payloads in pure Go stdlib.
-3. **Kairos Key ID Spec v2 & Injective `uint32be` Transcript Framing**, providing strict bidirectional interchange between 87-character unpadded base64url `v2PublicKeyId` and 66-character lowercase compressed SEC 1 hex alongside formal delimiter-injection immunity and deterministic SHA-256 anti-Sybil audit bucketing (relative modulo bias $\le 5.421 \times 10^{-16}$).
-4. **RFC 6962 / RFC 9162 Tamper-Evident Merkle Audit Engine** in Go and C++20, building a **1,000,000-leaf** tree in **132.90 ms sequential** (**26.95 ms parallel**), occupying exactly **61.035 MiB** (`1,999,993` hashes), emitting **`640 B` maximum inclusion proofs** verified at **619,411 proofs/sec** in C++20 and **`0 allocs/op` (`1,287 ns/op`)** in Go, with **100.00%** 1-bit tamper rejection.
+1. **Hardware-Pipelined FIPS 180-4 SHA-256 (`ARMv8-A FEAT_SHA256` + `x86_64 SHA-NI` Assembly)** — ISO C11 intrinsics (`vsha256hq_u32` / `vsha256h2q_u32` / `vsha256su0q_u32` / `vsha256su1q_u32`) plus hand-written cross-platform assembly (`asm/kairos_sha256_arm64.S` achieving **2.669 GiB/s** 1T, and `asm/kairos_sha256_x86_64.S` using Intel/AMD SHA-NI `sha256rnds2`/`sha256msg1`/`sha256msg2` with runtime CPUID detection) and portable scalar fallback, reaching **14.101 GiB/s** (`14,439.6 MiB/s`, **40.08x** vs single-thread scalar C11) and **125.47M RFC 6962 interior nodes/sec** on consumer 8-core ARM64 silicon (Apple M4).
+2. **Hybrid Post-Quantum Quantum-256 Authenticated Envelopes** combining **NIST FIPS 203 `ML-KEM-1024`** (Category 5) + **ECDH NIST P-256** + an injective length-prefixed **FIPS 202 `SHA3-256`** KEM combiner + **`AES-256-GCM`** + canonical **P-256 Low-S** signatures with mandatory constant-time sender pinning and explicit secret zeroization, achieving **401.61 MB/s Seal** and **302.07 MB/s Open** on 64 KiB payloads in pure Go stdlib.
+3. **Kairos Key ID Spec v2 & Injective `uint32be` Transcript Framing**, providing strict bidirectional interchange between 87-character unpadded base64url `v2PublicKeyId` and 66-character lowercase compressed SEC 1 hex alongside formal delimiter-injection immunity and deterministic SHA-256 anti-Sybil audit bucketing (relative modulo bias $\le 5.421 \times 10^{-16}$) verified across Go, Rust, Java 21, Node.js/TypeScript, and Python 3.
+4. **RFC 6962 / RFC 9162 Tamper-Evident Merkle Audit Engine** across Go, C++20, Rust, Java 21, Node.js/TypeScript, and Python 3 (with 7-way cross-language root parity against canonical JSON vectors), building a **1,000,000-leaf** tree in C++20 in **136.03 ms sequential** (**26.82 ms parallel**), occupying exactly **61.035 MiB** (`1,999,993` hashes), emitting **`640 B` maximum inclusion proofs** verified at **640,499 proofs/sec** in C++20 and **`0 allocs/op` (`1,265 ns/op`)** in Go, with **100.00%** 1-bit tamper rejection.
 
 ---
 
@@ -170,34 +170,35 @@ The `MerkleAuditLog` caches every completed power-of-two subtree at level $h \in
 
 ## 6. Empirical Evaluation (Apple M4 ARM64)
 
-All measurements below were captured locally via `bash scripts/verify_all.sh` on an **Apple M4 (8 cores: 4P + 4E, `arm64`)**, `go 1.27.4 darwin/arm64`, `Apple clang 21.0.0`, `Node.js v22.23.4`:
+All measurements below were captured locally via `bash scripts/verify_all.sh` on an **Apple M4 (8 cores: 4P + 4E, `arm64`)**, `go 1.27.4 darwin/arm64`, `Apple clang 21.0.0`, `rustc 1.98.0`, `OpenJDK 21.0.12.1`, `Node.js v22.23.4`, `Python 3.15.3`:
 
 | Subsystem / Benchmark | Implementation | Exact Measured Result | Complexity / Footprint |
 | --- | --- | --- | --- |
-| SHA-256 (1T Scalar Baseline) | C11 (`-O3`) | `412.3 MiB/s` (`0.403 GiB/s`) | Portable fallback |
-| SHA-256 (1T ARMv8-A `FEAT_SHA256`) | C11 (`vsha256*`) | **`2,301.9 MiB/s` (`2.248 GiB/s`)** | **`5.58x`** vs 1T scalar |
-| SHA-256 (4T ARMv8-A `FEAT_SHA256`) | C11 (`vsha256*`) | **`8,726.8 MiB/s` (`8.522 GiB/s`)** | 4-thread barrier |
-| SHA-256 (8T ARMv8-A `FEAT_SHA256`) | C11 (`vsha256*`) | **`14,102.7 MiB/s` (`13.772 GiB/s`)** | **`34.20x`** vs 1T scalar |
-| RFC 6962 Interior Node (8T HW) | C11 (`0x01\|\|L\|\|R`) | **`113.91M nodes/sec`** | `18.74M/s` 1T HW |
-| 1M-Leaf Merkle Build (Sequential) | C++20 + HW SHA-256 | **`132.90 ms`** (`7.52M leaves/sec`) | `61.035 MiB` (`1,999,993` hashes) |
-| 1M-Leaf Merkle Build (Parallel 8T) | C++20 + HW SHA-256 | **`26.95 ms`** (`37.10M leaves/sec`) | Exact root parity w/ seq |
-| 1M-Leaf Inclusion Gen+Verify (10k) | C++20 (`-O3`) | **`619,411 proofs/sec`** (`16.14 ms`) | Max `640 B` (`20` hashes) |
-| 1M-Leaf Consistency Gen+Verify (1k) | C++20 (`-O3`) | **`323,978 proofs/sec`** (`3.09 ms`) | Max `672 B` (`21` hashes) |
-| Go Merkle Append | Go 1.27 stdlib | **`196.5 ns/op`** (`5.09M/sec`) | `0 allocs/op` |
-| Go Merkle Verify Inclusion (100k) | Go 1.27 stdlib | **`1,287 ns/op`** (`777k/sec`) | **`0 B/op`, `0 allocs/op`** |
-| Go Merkle Verify Consistency (100k) | Go 1.27 stdlib | **`1,292 ns/op`** (`774k/sec`) | **`0 B/op`, `0 allocs/op`** |
-| Go ML-KEM-1024 KeyGen / Encap / Decap | Go `crypto/mlkem` | `46.7 µs` / `34.8 µs` / `52.9 µs` | `2 allocs/op` each |
-| Go P-256 Low-S Sign / Verify | Go `crypto/ecdsa` | `16.5 µs` / `38.7 µs` | Canonical `s <= n/2` |
-| Go Quantum-256 Seal / Open (1 KiB) | Go Hybrid PQ | `97.6 µs` (`10.49 MB/s`) / `130.5 µs` (`7.85 MB/s`) | Full ML-KEM+ECDH+GCM+LowS |
-| Go Quantum-256 Seal / Open (64 KiB) | Go Hybrid PQ | **`173.2 µs` (`378.33 MB/s`)** / **`233.7 µs` (`280.46 MB/s`)** | `2.78%` wire overhead |
-| Adversarial 1-Bit Tamper Rejection | Go + C++20 + Node.js | **`100.00%` rejected** (`0` false accepts) | CT, Tag, AAD, Nonce, KEM, Proofs |
+| SHA-256 (1T Scalar Baseline) | C11 (`-O3`) | `360.2–413.1 MiB/s` (`0.403 GiB/s`) | Portable fallback |
+| SHA-256 (1T Hand-Written ASM) | ARM64 `FEAT_SHA256` (`asm/`) | **`2,733.2 MiB/s` (`2.669 GiB/s`)** | **`7.56x`** vs 1T scalar |
+| SHA-256 (1T ARMv8-A `FEAT_SHA256`) | C11 (`vsha256*`) | **`2,514.5 MiB/s` (`2.456 GiB/s`)** | **`6.98x`** vs 1T scalar |
+| SHA-256 (4T ARMv8-A `FEAT_SHA256`) | C11 (`vsha256*`) | **`8,879.6 MiB/s` (`8.672 GiB/s`)** | 4-thread barrier |
+| SHA-256 (8T ARMv8-A `FEAT_SHA256`) | C11 (`vsha256*`) | **`14,439.6 MiB/s` (`14.101 GiB/s`)** | **`40.08x`** vs 1T scalar |
+| RFC 6962 Interior Node (8T HW) | C11 (`0x01\|\|L\|\|R`) | **`125.47M nodes/sec`** | `20.38M/s` 1T HW |
+| 1M-Leaf Merkle Build (Sequential) | C++20 + HW SHA-256 | **`136.03 ms`** (`7.35M leaves/sec`) | `61.035 MiB` (`1,999,993` hashes) |
+| 1M-Leaf Merkle Build (Parallel 8T) | C++20 + HW SHA-256 | **`26.82 ms`** (`37.28M leaves/sec`) | Exact root parity w/ seq |
+| 1M-Leaf Inclusion Gen+Verify (10k) | C++20 (`-O3`) | **`640,499 proofs/sec`** (`15.61 ms`) | Max `640 B` (`20` hashes) |
+| 1M-Leaf Consistency Gen+Verify (1k) | C++20 (`-O3`) | **`321,500 proofs/sec`** (`3.11 ms`) | Max `672 B` (`21` hashes) |
+| Go Merkle Append | Go 1.27 stdlib | **`189.2 ns/op`** (`5.29M/sec`) | `0 allocs/op` |
+| Go Merkle Verify Inclusion (100k) | Go 1.27 stdlib | **`1,265 ns/op`** (`791k/sec`) | **`0 B/op`, `0 allocs/op`** |
+| Go Merkle Verify Consistency (100k) | Go 1.27 stdlib | **`1,273 ns/op`** (`786k/sec`) | **`0 B/op`, `0 allocs/op`** |
+| Go ML-KEM-1024 KeyGen / Encap / Decap | Go `crypto/mlkem` | `45.4 µs` / `33.9 µs` / `50.5 µs` | `2 allocs/op` each |
+| Go P-256 Low-S Sign / Verify | Go `crypto/ecdsa` | `15.9 µs` / `37.6 µs` | Canonical `s <= n/2` |
+| Go Quantum-256 Seal / Open (1 KiB) | Go Hybrid PQ | `95.2 µs` (`10.76 MB/s`) / `125.3 µs` (`8.17 MB/s`) | Full ML-KEM+ECDH+GCM+LowS |
+| Go Quantum-256 Seal / Open (64 KiB) | Go Hybrid PQ | **`163.2 µs` (`401.61 MB/s`)** / **`217.0 µs` (`302.07 MB/s`)** | `2.78%` wire overhead |
+| 7-Way Cross-Language Parity & Tamper | Go + C++20 + Rust + Java 21 + Node/TS + Python 3 | **`100.00%` match & tamper rejection** (`0` false accepts) | Verified on macOS & Linux CI |
 
 ---
 
 ## 7. Limitations & Future Work
 
 - **Post-Quantum Signatures:** Quantum-256 defends today's recorded ciphertexts against future quantum decryption (HNDL), while authentication uses compact NIST P-256 Low-S (`64 B`) for cross-language key ID compatibility. A future `v3` envelope profile can pair P-256 Low-S with NIST FIPS 204 `ML-DSA-65`/`ML-DSA-87` once universal stdlib adoption matures.
-- **Additional Hardware SHA-256 Backends:** The `kairos_sha256.h` dispatch macro cleanly accommodates future `x86_64` SHA-NI (`_mm_sha256rnds2_epu32`) and RISC-V `Zkn` (`sha256sig0`/`sha256sum0`) kernels while preserving the exact portable C11 fallback.
+- **Additional Hardware SHA-256 Backends:** Standalone hand-written `ARM64 FEAT_SHA256` (`asm/kairos_sha256_arm64.S`) and `x86_64` Intel/AMD SHA-NI (`asm/kairos_sha256_x86_64.S`, runtime CPUID-guarded) kernels are already shipped and tested; the same ABI cleanly accommodates future RISC-V `Zkn` (`sha256sig0`/`sha256sum0`) kernels while preserving the portable ISO C11 fallback.
 - **Persistent Disk-Backed Merkle Storage:** The bounded in-memory `MerkleAuditLog` ($2^{20}$ leaves, `~64 MiB`) is designed for epoch logs and sidecar auditors; multi-billion-leaf archives can checkpoint each $2^{20}$-leaf epoch STH into a hierarchical meta-tree or append-only storage engine.
 
 ---

@@ -14,7 +14,7 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 VERSION="$(node -p "require('${REPO_ROOT}/js-npm/package.json').version" 2>/dev/null || echo '0.1.0')"
-GITHUB_ORG="${GITHUB_ORG:-kairos-rails}"
+GITHUB_ORG="${GITHUB_ORG:-daster79}"
 REPO_NAME="${REPO_NAME:-kairos-crypto-pq256}"
 HF_REPO_ID="${HF_REPO_ID:-${GITHUB_ORG}/${REPO_NAME}}"
 

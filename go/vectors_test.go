@@ -157,6 +157,7 @@ func TestCanonicalJSONTestVectorsParity(t *testing.T) {
 			t.Fatalf("RFC 6962 root(%d) mismatch: got %x want %s", sz, gotRoot, wantHex)
 		}
 	}
+	t.Logf("vector100_root_hex=%x", log.Root())
 
 	incVec := bundle.RFC6962Merkle.InclusionProof
 	incProof, err := log.GenerateInclusionProof(incVec.LeafIndex, incVec.TreeSize)

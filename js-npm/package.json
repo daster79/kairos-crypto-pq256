@@ -5,12 +5,12 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/kairos-rails/kairos-crypto-pq256.git",
+    "url": "https://github.com/daster79/kairos-crypto-pq256.git",
     "directory": "js-npm"
   },
-  "homepage": "https://github.com/kairos-rails/kairos-crypto-pq256#readme",
+  "homepage": "https://github.com/daster79/kairos-crypto-pq256#readme",
   "bugs": {
-    "url": "https://github.com/kairos-rails/kairos-crypto-pq256/issues"
+    "url": "https://github.com/daster79/kairos-crypto-pq256/issues"
   },
   "private": false,
   "type": "module",
