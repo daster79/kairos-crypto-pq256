@@ -7,8 +7,7 @@
 // Compile & run (on Linux arm64, add -march=armv8-a+sha2 to enable FEAT_SHA256):
 //   c++ -std=c++20 -O3 -Wall -Wextra -Werror -pthread kairos_merkle_1m.cpp -o kairos_merkle_1m && ./kairos_merkle_1m
 // Quick ASan/UBSan verification:
-//   c++ -std=c++20 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Werror -pthread \
-//       kairos_merkle_1m.cpp -o kairos_merkle_1m_asan && ./kairos_merkle_1m_asan --leaves=10000 --inclusion=1000 --consistency=200 --tamper=1000
+//   c++ -std=c++20 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Werror -pthread kairos_merkle_1m.cpp -o kairos_merkle_1m_asan && ./kairos_merkle_1m_asan --leaves=10000 --inclusion=1000 --consistency=200 --tamper=1000
 
 #include "../c11-hw-sha256/kairos_sha256.h"
 
