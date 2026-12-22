@@ -91,6 +91,43 @@ func TestQuantum256RoundTripAndFailClosedInvariants(t *testing.T) {
 	if _, err := OpenQuantum256(recipient, sender.SigningID.V2PublicKeyID, &tampered); err == nil {
 		t.Fatalf("expected tampered AAD rejection")
 	}
+
+	// M2 regression: SealQuantum256 derives V2PublicKeyID when empty and rejects mismatched V2PublicKeyID.
+	t.Run("SenderKeyIDValidationAndDerivation", func(t *testing.T) {
+		emptyID := &Identity{PrivateKey: sender.SigningID.PrivateKey}
+		derivedEnv, err := SealQuantum256(
+			emptyID,
+			recipient.MLKEMDecap.EncapsulationKey(),
+			recipient.ECDHPriv.PublicKey(),
+			"kairos/node/derived-id",
+			secretMsg,
+		)
+		if err != nil {
+			t.Fatalf("SealQuantum256 with empty V2PublicKeyID failed: %v", err)
+		}
+		if derivedEnv.SenderPublicKeyID != sender.SigningID.V2PublicKeyID {
+			t.Fatalf("derived SenderPublicKeyID mismatch: got %s want %s",
+				derivedEnv.SenderPublicKeyID, sender.SigningID.V2PublicKeyID)
+		}
+		opened, err := OpenQuantum256(recipient, sender.SigningID.V2PublicKeyID, derivedEnv)
+		if err != nil || !bytes.Equal(opened, secretMsg) {
+			t.Fatalf("OpenQuantum256 on derived-ID envelope failed: err=%v", err)
+		}
+
+		mismatchedID := &Identity{
+			PrivateKey:    sender.SigningID.PrivateKey,
+			V2PublicKeyID: recipient.SigningID.V2PublicKeyID,
+		}
+		if _, err := SealQuantum256(
+			mismatchedID,
+			recipient.MLKEMDecap.EncapsulationKey(),
+			recipient.ECDHPriv.PublicKey(),
+			"kairos/node/mismatched-id",
+			secretMsg,
+		); err == nil {
+			t.Fatalf("expected SealQuantum256 to reject mismatched V2PublicKeyID")
+		}
+	})
 }
 
 func TestQuantum256ZeroNonceReuseAcross1000Encryptions(t *testing.T) {

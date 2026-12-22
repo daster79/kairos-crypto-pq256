@@ -22,7 +22,7 @@ keywords:
 abstract: >-
   Clean-room, zero-dependency, MIT-licensed multi-language reference implementation
   and formal specification of the Kairos Rails Cryptography PQ-256 stack:
-  ARMv8.2 hardware-accelerated FIPS 180-4 SHA-256 with portable C11 fallback,
+  ARMv8-A Cryptography Extensions (FEAT_SHA256) hardware-accelerated FIPS 180-4 SHA-256 with portable C11 fallback,
   Hybrid Post-Quantum Quantum-256 authenticated envelopes (ML-KEM-1024 + ECDH-P256
   + SHA3-256 combiner + AES-256-GCM + canonical P-256 Low-S), bidirectional
   canonical P-256 Key IDs (v2PublicKeyId <-> compressed SEC1 hex), unambiguous

@@ -3,11 +3,14 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import {
+  P256_N,
+  P256_HALF_N,
   fromCompressedHex,
   fromV2PublicKeyID,
   generateIdentity,
@@ -24,6 +27,7 @@ import {
   hashNode,
   MerkleAuditLog,
   verifyInclusionProof,
+  verifyInclusionProofByHash,
   verifyConsistencyProof,
 } from "../src/index.mjs";
 
@@ -224,4 +228,132 @@ test("RFC 6962 / RFC 9162 Merkle roots, proofs, second-preimage resistance, and 
   }
   const forkedProof = forked.generateConsistencyProof(33, 100);
   assert.equal(verifyConsistencyProof(forkedProof, oldRoot, forked.root()), false);
+});
+
+test("H3 regression: >2^32 consistency proof BigInt power-of-two & unsafe integer rejection", () => {
+  // Construct exact RFC 6962 consistency proof for oldSize = 2^32 + 1 -> newSize = 2^32 + 2.
+  // In 32-bit JS bitwise arithmetic, ((2**32 + 1) & (2**32)) mistakenly wraps to (1 & 0) === 0!
+  const oldSize = 2 ** 32 + 1;
+  const newSize = 2 ** 32 + 2;
+  const leftSubtree2Pow32 = crypto.createHash("sha256").update("complete-subtree-2pow32").digest();
+  const leafA = hashLeaf("leaf-at-2pow32");
+  const leafB = hashLeaf("leaf-at-2pow32-plus-1");
+  const oldRoot = hashNode(leftSubtree2Pow32, leafA);
+  const newRoot = hashNode(leftSubtree2Pow32, hashNode(leafA, leafB));
+
+  // Valid RFC 6962 consistency proof for (2^32 + 1 -> 2^32 + 2): [leafA, leafB, leftSubtree2Pow32]
+  const validProof = { oldSize, newSize, hashes: [leafA, leafB, leftSubtree2Pow32] };
+  assert.equal(verifyConsistencyProof(validProof, oldRoot, newRoot), true);
+
+  // 1-bit flip in any proof hash MUST be rejected
+  for (let i = 0; i < validProof.hashes.length; i++) {
+    const tampered = validProof.hashes.map((h) => Buffer.from(h));
+    tampered[i][0] ^= 0x01;
+    assert.equal(
+      verifyConsistencyProof({ oldSize, newSize, hashes: tampered }, oldRoot, newRoot),
+      false
+    );
+  }
+
+  // Power-of-two-shaped 2-hash proof MUST NOT verify for oldSize = 2^32 + 1
+  assert.equal(
+    verifyConsistencyProof({ oldSize, newSize, hashes: [leafB, leftSubtree2Pow32] }, oldRoot, newRoot),
+    false
+  );
+
+  // Unsafe integer (2**53 + 2 is an integer in JS, but NOT a safe integer) MUST be rejected
+  const unsafeInt = 2 ** 53 + 2;
+  assert.equal(Number.isInteger(unsafeInt), true);
+  assert.equal(Number.isSafeInteger(unsafeInt), false);
+
+  assert.equal(
+    verifyConsistencyProof({ oldSize: unsafeInt, newSize: unsafeInt, hashes: [] }, oldRoot, oldRoot),
+    false
+  );
+  assert.equal(
+    verifyConsistencyProof({ oldSize: 1, newSize: unsafeInt, hashes: [leafB] }, oldRoot, newRoot),
+    false
+  );
+  assert.equal(
+    verifyInclusionProofByHash({ leafIndex: 0, treeSize: unsafeInt, hashes: [] }, leafA, oldRoot),
+    false
+  );
+  assert.equal(
+    verifyInclusionProofByHash({ leafIndex: unsafeInt, treeSize: unsafeInt, hashes: [] }, leafA, oldRoot),
+    false
+  );
+  assert.throws(() => new MerkleAuditLog(unsafeInt), RangeError);
+  const smallLog = new MerkleAuditLog(4);
+  smallLog.append("a");
+  assert.throws(() => smallLog.rootAt(unsafeInt), RangeError);
+  assert.throws(() => smallLog.generateInclusionProof(0, unsafeInt), RangeError);
+  assert.throws(() => smallLog.generateConsistencyProof(0, unsafeInt), RangeError);
+});
+
+test("H4 regression: strict NIST P-256 curve guard rejects secp256k1 & non-EC keys in signLowS/verifyLowS", () => {
+  const secp = crypto.generateKeyPairSync("ec", { namedCurve: "secp256k1" });
+  const ed = crypto.generateKeyPairSync("ed25519");
+  const p256 = generateIdentity();
+  const domain = "kairos/curve-guard/v2";
+  const payload = "strict-p256-only";
+
+  // signLowS MUST reject secp256k1, Ed25519, public keys, and null
+  assert.throws(() => signLowS(domain, payload, secp.privateKey), TypeError);
+  assert.throws(() => signLowS(domain, payload, ed.privateKey), TypeError);
+  assert.throws(() => signLowS(domain, payload, p256.publicIdentity.keyObject), TypeError);
+  assert.throws(() => signLowS(domain, payload, null), TypeError);
+
+  // Produce a genuinely valid low-S secp256k1 signature (r < P256_N, s <= P256_HALF_N)
+  // and verify that verifyLowS strictly rejects { keyObject: secp.publicKey }!
+  const msg = Buffer.concat([Buffer.from(domain, "utf8"), Buffer.from([0x00]), Buffer.from(payload, "utf8")]);
+  let secpSigB64 = null;
+  for (let attempt = 0; attempt < 32 && !secpSigB64; attempt++) {
+    const raw = crypto.sign("sha256", msg, { key: secp.privateKey, dsaEncoding: "ieee-p1363" });
+    const r = BigInt("0x" + raw.subarray(0, 32).toString("hex"));
+    const s = BigInt("0x" + raw.subarray(32, 64).toString("hex"));
+    if (r > 0n && r < P256_N && s > 0n && s <= P256_HALF_N) {
+      secpSigB64 = raw.toString("base64url");
+    }
+  }
+  assert.ok(secpSigB64, "failed to obtain low-S secp256k1 fixture signature");
+  assert.equal(verifyLowS(domain, payload, { keyObject: secp.publicKey }, secpSigB64), false);
+
+  // verifyLowS MUST also reject a private key object or Ed25519 public key
+  const validP256Sig = signLowS(domain, payload, p256.privateKey);
+  assert.equal(verifyLowS(domain, payload, { keyObject: p256.privateKey }, validP256Sig), false);
+  assert.equal(verifyLowS(domain, payload, { keyObject: ed.publicKey }, validP256Sig), false);
+});
+
+test("M1 regression: fail-closed Merkle verifiers & deriveHybrid256Key string guards", () => {
+  const zero32 = Buffer.alloc(32);
+
+  // Malformed proofs and non-buffer inputs MUST return false cleanly (never throw TypeError)
+  assert.equal(verifyInclusionProofByHash({ leafIndex: 0, treeSize: 2, hashes: [null] }, zero32, zero32), false);
+  assert.equal(verifyInclusionProofByHash({ leafIndex: 0, treeSize: 2, hashes: [12345] }, zero32, zero32), false);
+  assert.equal(verifyInclusionProofByHash({ leafIndex: 0, treeSize: 1, hashes: [] }, null, zero32), false);
+  assert.equal(verifyInclusionProofByHash({ leafIndex: 0, treeSize: 1, hashes: [] }, zero32, {}), false);
+  assert.equal(verifyInclusionProof({ leafIndex: 0, treeSize: 1, hashes: [] }, null, zero32), false);
+
+  assert.equal(verifyConsistencyProof({ oldSize: 1, newSize: 2, hashes: [null] }, zero32, zero32), false);
+  assert.equal(verifyConsistencyProof({ oldSize: 3, newSize: 4, hashes: [null, zero32] }, zero32, zero32), false);
+  assert.equal(verifyConsistencyProof({ oldSize: 1, newSize: 2, hashes: [zero32] }, null, zero32), false);
+  assert.equal(verifyConsistencyProof({ oldSize: 1, newSize: 2, hashes: [zero32] }, zero32, 42), false);
+
+  // deriveHybrid256Key MUST enforce string types for senderKeyId and aad (no silent String(undefined))
+  assert.throws(
+    () => deriveHybrid256Key(zero32, zero32, zero32, zero32, zero32, undefined, "aad"),
+    TypeError
+  );
+  assert.throws(
+    () => deriveHybrid256Key(zero32, zero32, zero32, zero32, zero32, null, "aad"),
+    TypeError
+  );
+  assert.throws(
+    () => deriveHybrid256Key(zero32, zero32, zero32, zero32, zero32, "sender", undefined),
+    TypeError
+  );
+  assert.throws(
+    () => deriveHybrid256Key(zero32, zero32, zero32, zero32, zero32, "sender", 123),
+    TypeError
+  );
 });

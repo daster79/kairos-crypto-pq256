@@ -6,13 +6,14 @@
  *
  * Verifies:
  *   1. NIST FIPS 180-4 Known-Answer Tests (empty "", 1-block "abc", 2-block 56-byte vector)
- *      on BOTH portable scalar C11 AND ARMv8.2 Hardware Crypto Extensions (when enabled).
- *   2. Streaming chunked vs one-shot parity AND 4 KiB scalar-vs-hardware differential parity.
+ *      on BOTH portable scalar C11 AND ARMv8-A Cryptography Extensions (FEAT_SHA256, when enabled).
+ *   2. Streaming chunked vs one-shot parity, finalization context zeroization, and 4 KiB
+ *      scalar-vs-hardware differential parity.
  *   3. RFC 6962 HashLeaf (0x00 || leaf) & HashNode (0x01 || L || R) fast-path byte parity.
  *   4. Multi-core POSIX pthread start-barrier throughput sweep (1T scalar, 1T/4T/8T active)
  *      plus RFC 6962 65-byte Merkle interior node throughput (M nodes/sec).
  *
- * Compile & run:
+ * Compile & run (macOS Apple Silicon enables FEAT_SHA256 by default; on Linux arm64 add -march=armv8-a+sha2):
  *   cc -std=c11 -O3 -Wall -Wextra -Werror -pthread kairos_sha256_bench.c -o kairos_sha256_bench && ./kairos_sha256_bench
  * Portable scalar verification:
  *   cc -std=c11 -O3 -Wall -Wextra -Werror -pthread -DKAIROS_DISABLE_HW kairos_sha256_bench.c -o kairos_sha256_bench_scalar && ./kairos_sha256_bench_scalar
@@ -95,6 +96,23 @@ static int verify_sha256_kats(kairos_sha256_compress_fn compress, const char *la
     if (memcmp(got_stream, want2, 32u) != 0) {
         fprintf(stderr, "SHA-256 streaming parity FAILED on %s\n", label);
         return 0;
+    }
+    /* Verify finalization zeroized ctx state and partial-block buffer. */
+    for (int i = 0; i < 8; ++i) {
+        if (ctx.state[i] != 0u) {
+            fprintf(stderr, "SHA-256 ctx.state[%d] was not zeroized on %s\n", i, label);
+            return 0;
+        }
+    }
+    if (ctx.total_len != 0u || ctx.buf_len != 0u) {
+        fprintf(stderr, "SHA-256 ctx length metadata was not zeroized on %s\n", label);
+        return 0;
+    }
+    for (size_t i = 0u; i < sizeof(ctx.buf); ++i) {
+        if (ctx.buf[i] != 0u) {
+            fprintf(stderr, "SHA-256 ctx.buf[%zu] was not zeroized on %s\n", i, label);
+            return 0;
+        }
     }
     return 1;
 }
@@ -349,7 +367,7 @@ int main(void) {
     if (!verify_sha256_kats(kairos_sha256_compress_hw, "armv8-crypto")) {
         return 1;
     }
-    /* Differential 4 KiB multi-block parity between scalar C11 and ARMv8.2 HW. */
+    /* Differential 4 KiB multi-block parity between scalar C11 and ARMv8-A FEAT_SHA256 HW. */
     uint8_t parity_buf[4096];
     for (size_t i = 0u; i < sizeof(parity_buf); ++i) {
         parity_buf[i] = (uint8_t)((i * 37u + 11u) & 0xffu);
@@ -358,7 +376,7 @@ int main(void) {
     kairos_sha256_with_fn(kairos_sha256_compress_scalar, parity_buf, sizeof(parity_buf), d_scalar);
     kairos_sha256_with_fn(kairos_sha256_compress_hw, parity_buf, sizeof(parity_buf), d_hw);
     if (memcmp(d_scalar, d_hw, 32u) != 0) {
-        fprintf(stderr, "SHA-256 4 KiB scalar vs ARMv8.2 HW parity FAILED\n");
+        fprintf(stderr, "SHA-256 4 KiB scalar vs ARMv8-A FEAT_SHA256 HW parity FAILED\n");
         return 1;
     }
     hw_parity_ok = 1;

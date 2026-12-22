@@ -380,6 +380,34 @@ func TestMerkleSignedTreeHeadLowSAndTamperRejection(t *testing.T) {
 	if VerifyTreeHeadSignature(&badTS, signer.V2PublicKeyID) {
 		t.Fatalf("tampered TimestampUnix accepted")
 	}
+
+	// M2 regression: SignTreeHead derives V2PublicKeyID when empty and rejects mismatched V2PublicKeyID.
+	t.Run("SignerKeyIDValidationAndDerivation", func(t *testing.T) {
+		emptyIDSigner := &Identity{PrivateKey: signer.PrivateKey}
+		derivedSTH, err := log.SignTreeHead(emptyIDSigner, 1766348201)
+		if err != nil {
+			t.Fatalf("log.SignTreeHead with empty V2PublicKeyID failed: %v", err)
+		}
+		if derivedSTH.SignerPublicKeyID != signer.V2PublicKeyID {
+			t.Fatalf("derived STH SignerPublicKeyID mismatch: got %s want %s",
+				derivedSTH.SignerPublicKeyID, signer.V2PublicKeyID)
+		}
+		if !VerifyTreeHeadSignature(derivedSTH, signer.V2PublicKeyID) {
+			t.Fatalf("derived STH failed signature verification")
+		}
+
+		mismatchedSigner := &Identity{
+			PrivateKey:    signer.PrivateKey,
+			V2PublicKeyID: other.V2PublicKeyID,
+		}
+		if _, err := log.SignTreeHead(mismatchedSigner, 1766348202); !errors.Is(err, ErrMerkleInvalidSigner) {
+			t.Fatalf("expected ErrMerkleInvalidSigner for mismatched V2PublicKeyID, got %v", err)
+		}
+		manualSTH := log.TreeHead(1766348203)
+		if err := SignTreeHead(&manualSTH, mismatchedSigner); !errors.Is(err, ErrMerkleInvalidSigner) {
+			t.Fatalf("expected ErrMerkleInvalidSigner from SignTreeHead for mismatched V2PublicKeyID, got %v", err)
+		}
+	})
 }
 
 func TestMerkleConcurrentRaceSafety(t *testing.T) {

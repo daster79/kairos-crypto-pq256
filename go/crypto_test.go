@@ -5,10 +5,13 @@ package pq256
 
 import (
 	"bytes"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"math/big"
 	"testing"
 )
 
@@ -188,6 +191,58 @@ func TestGenerateSignVerifyDomainAndAESGCM(t *testing.T) {
 	if _, err := AesGcmEncrypt(key[:16], iv, aad, plain); !errors.Is(err, ErrInvalidAESParams) {
 		t.Fatalf("expected ErrInvalidAESParams for 16-byte key, got %v", err)
 	}
+
+	t.Run("IdentityFromPrivateKey", func(t *testing.T) {
+		rawPriv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		if err != nil {
+			t.Fatalf("ecdsa.GenerateKey: %v", err)
+		}
+		derived, err := IdentityFromPrivateKey(rawPriv)
+		if err != nil {
+			t.Fatalf("IdentityFromPrivateKey: %v", err)
+		}
+		if len(derived.V2PublicKeyID) != 87 || len(derived.CompressedSec1Hex) != 66 {
+			t.Fatalf("unexpected derived identity lengths")
+		}
+
+		// Private key with omitted PublicKey X/Y MUST still derive the exact same canonical identity.
+		scalarOnly := &ecdsa.PrivateKey{
+			PublicKey: ecdsa.PublicKey{Curve: elliptic.P256()},
+			D:         new(big.Int).Set(rawPriv.D),
+		}
+		derivedFromScalar, err := IdentityFromPrivateKey(scalarOnly)
+		if err != nil {
+			t.Fatalf("IdentityFromPrivateKey(scalarOnly): %v", err)
+		}
+		if derivedFromScalar.V2PublicKeyID != derived.V2PublicKeyID {
+			t.Fatalf("scalar-only derivation mismatch: got %s want %s", derivedFromScalar.V2PublicKeyID, derived.V2PublicKeyID)
+		}
+
+		// Mismatched PublicKey coordinates for scalar D MUST fail closed.
+		otherPriv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		if err != nil {
+			t.Fatalf("ecdsa.GenerateKey(other): %v", err)
+		}
+		forgedPub := &ecdsa.PrivateKey{
+			PublicKey: otherPriv.PublicKey,
+			D:         new(big.Int).Set(rawPriv.D),
+		}
+		if _, err := IdentityFromPrivateKey(forgedPub); err == nil {
+			t.Fatalf("expected IdentityFromPrivateKey to reject mismatched PublicKey coordinates")
+		}
+
+		// Non-P-256 curve (P-384) and nil/zero scalar MUST fail closed.
+		p384Priv, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+		if err != nil {
+			t.Fatalf("ecdsa.GenerateKey(P384): %v", err)
+		}
+		if _, err := IdentityFromPrivateKey(p384Priv); err == nil {
+			t.Fatalf("expected IdentityFromPrivateKey to reject P-384 key")
+		}
+		if _, err := IdentityFromPrivateKey(nil); err == nil {
+			t.Fatalf("expected IdentityFromPrivateKey to reject nil key")
+		}
+	})
 }
 
 func TestCanonicalUint32BEFramingAntiInjection(t *testing.T) {

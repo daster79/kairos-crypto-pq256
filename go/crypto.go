@@ -144,24 +144,94 @@ func newPublicIdentity(x, y *big.Int) (*PublicIdentity, error) {
 	}, nil
 }
 
-// GenerateIdentity creates a fresh NIST P-256 signing identity with canonical cross-language key IDs.
-func GenerateIdentity() (*Identity, error) {
-	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		return nil, fmt.Errorf("kairos pq256: generate P-256 key: %w", err)
+// IdentityFromPrivateKey constructs a canonical Identity from an existing NIST P-256
+// *ecdsa.PrivateKey, validating the curve, scalar range (1 <= D < n), and consistency
+// between the private scalar D and public point coordinates (deriving X, Y when omitted).
+func IdentityFromPrivateKey(priv *ecdsa.PrivateKey) (*Identity, error) {
+	if priv == nil || priv.Curve != elliptic.P256() || priv.D == nil || priv.D.Sign() <= 0 || priv.D.Cmp(p256N) >= 0 {
+		return nil, errors.New("kairos pq256: private key must be a valid NIST P-256 key")
 	}
-	pub, err := newPublicIdentity(priv.PublicKey.X, priv.PublicKey.Y)
+	d32, err := toFixed32(priv.D)
+	if err != nil {
+		return nil, fmt.Errorf("kairos pq256: invalid P-256 private scalar: %w", err)
+	}
+	defer clear(d32[:])
+
+	ecdhPriv, err := ecdh.P256().NewPrivateKey(d32[:])
+	if err != nil {
+		return nil, fmt.Errorf("kairos pq256: invalid P-256 private key: %w", err)
+	}
+	derivedUnc := ecdhPriv.PublicKey().Bytes()
+	derivedX := new(big.Int).SetBytes(derivedUnc[1:33])
+	derivedY := new(big.Int).SetBytes(derivedUnc[33:65])
+	if priv.PublicKey.X != nil && priv.PublicKey.Y != nil {
+		if priv.PublicKey.X.Cmp(derivedX) != 0 || priv.PublicKey.Y.Cmp(derivedY) != 0 {
+			return nil, fmt.Errorf("%w: private key public coordinates do not match private scalar", ErrInvalidPublicKey)
+		}
+	}
+	pub, err := newPublicIdentity(derivedX, derivedY)
 	if err != nil {
 		return nil, err
 	}
+	privCopy := &ecdsa.PrivateKey{
+		PublicKey: ecdsa.PublicKey{
+			Curve: elliptic.P256(),
+			X:     derivedX,
+			Y:     derivedY,
+		},
+		D: new(big.Int).Set(priv.D),
+	}
 	return &Identity{
-		PrivateKey:        priv,
+		PrivateKey:        privCopy,
 		Public:            pub,
 		V2PublicKeyID:     pub.ToV2PublicKeyID(),
 		CompressedSec1Hex: pub.ToCompressedHex(),
 		Uncompressed65:    pub.UncompressedSEC1(),
 		Compressed33:      pub.CompressedSEC1(),
 	}, nil
+}
+
+// resolveSignerV2PublicKeyID validates sender.PrivateKey and returns the canonical v2PublicKeyId
+// derived from sender.PrivateKey.PublicKey (or scalar D if PublicKey coordinates are nil).
+// If sender.V2PublicKeyID (or sender.Public) is populated, it MUST match the derived canonical ID.
+func resolveSignerV2PublicKeyID(id *Identity) (string, error) {
+	if id == nil || id.PrivateKey == nil {
+		return "", errors.New("kairos pq256: nil signing identity or private key")
+	}
+	priv := id.PrivateKey
+	if priv.Curve != elliptic.P256() || priv.D == nil || priv.D.Sign() <= 0 || priv.D.Cmp(p256N) >= 0 {
+		return "", errors.New("kairos pq256: private key must be a valid NIST P-256 key")
+	}
+	var canonicalID string
+	if priv.PublicKey.X != nil && priv.PublicKey.Y != nil {
+		pub, err := newPublicIdentity(priv.PublicKey.X, priv.PublicKey.Y)
+		if err != nil {
+			return "", err
+		}
+		canonicalID = pub.ToV2PublicKeyID()
+	} else {
+		derived, err := IdentityFromPrivateKey(priv)
+		if err != nil {
+			return "", err
+		}
+		canonicalID = derived.V2PublicKeyID
+	}
+	if id.V2PublicKeyID != "" && id.V2PublicKeyID != canonicalID {
+		return "", fmt.Errorf("%w: V2PublicKeyID does not match PrivateKey.PublicKey", ErrInvalidPublicKey)
+	}
+	if id.Public != nil && id.Public.ToV2PublicKeyID() != canonicalID {
+		return "", fmt.Errorf("%w: Public does not match PrivateKey.PublicKey", ErrInvalidPublicKey)
+	}
+	return canonicalID, nil
+}
+
+// GenerateIdentity creates a fresh NIST P-256 signing identity with canonical cross-language key IDs.
+func GenerateIdentity() (*Identity, error) {
+	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		return nil, fmt.Errorf("kairos pq256: generate P-256 key: %w", err)
+	}
+	return IdentityFromPrivateKey(priv)
 }
 
 // FromCompressedHex imports a canonical 66-character lowercase hexadecimal compressed SEC1
@@ -276,6 +346,11 @@ func (p *PublicIdentity) VerifyLowS(domain string, payload []byte, signatureB64 
 }
 
 // Sha256DomainDigest computes SHA-256(domain || 0x00 || payload) for domain-separated Kairos signing.
+//
+// Note: Sha256DomainDigest is a low-level, non-validating hash helper — it does NOT reject empty
+// domains or domains containing NUL (0x00) bytes. Callers performing authenticated signing or
+// verification should use SignLowS / VerifyLowS (which enforce non-empty, NUL-free domains via
+// validateDomain) or validate domain inputs before invoking this helper.
 func Sha256DomainDigest(domain string, payload []byte) [32]byte {
 	h := sha256.New()
 	h.Write([]byte(domain))
@@ -287,6 +362,7 @@ func Sha256DomainDigest(domain string, payload []byte) [32]byte {
 }
 
 // Sha256DomainHex computes lowercase hexadecimal SHA-256(domain || 0x00 || payload).
+// Like Sha256DomainDigest, this is a non-validating helper and does not check domain syntax.
 func Sha256DomainHex(domain string, payload []byte) string {
 	d := Sha256DomainDigest(domain, payload)
 	return hex.EncodeToString(d[:])
@@ -299,7 +375,7 @@ func SignLowS(domain string, payload []byte, priv *ecdsa.PrivateKey) (string, er
 	if err := validateDomain(domain); err != nil {
 		return "", err
 	}
-	if priv == nil || priv.Curve != elliptic.P256() || priv.D == nil || priv.D.Sign() <= 0 {
+	if priv == nil || priv.Curve != elliptic.P256() || priv.D == nil || priv.D.Sign() <= 0 || priv.D.Cmp(p256N) >= 0 {
 		return "", errors.New("kairos pq256: private key must be a valid NIST P-256 key")
 	}
 	digest := Sha256DomainDigest(domain, payload)

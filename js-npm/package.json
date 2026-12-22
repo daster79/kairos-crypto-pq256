@@ -3,6 +3,15 @@
   "version": "0.1.0",
   "description": "Zero-dependency MIT cryptographic primitives for Kairos Key ID v2 (P-256 compressed SEC1 <-> v2PublicKeyId), canonical Low-S ECDSA, uint32be anti-injection framing, deterministic SHA-256 audit bucketing, Quantum-256 SHA3-256 hybrid KDF, and RFC 6962 / RFC 9162 Merkle trees.",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/kairos-rails/kairos-crypto-pq256.git",
+    "directory": "js-npm"
+  },
+  "homepage": "https://github.com/kairos-rails/kairos-crypto-pq256#readme",
+  "bugs": {
+    "url": "https://github.com/kairos-rails/kairos-crypto-pq256/issues"
+  },
   "private": false,
   "type": "module",
   "main": "./src/index.mjs",

@@ -170,6 +170,10 @@ func SealQuantum256(
 	if sender == nil || sender.PrivateKey == nil || recipientMLKEMPub == nil || recipientECDHPub == nil {
 		return nil, errors.New("kairos quantum256: nil sender or recipient key")
 	}
+	senderKeyID, err := resolveSignerV2PublicKeyID(sender)
+	if err != nil {
+		return nil, fmt.Errorf("kairos quantum256: invalid sender identity: %w", err)
+	}
 	pqShared, mlkemCT := recipientMLKEMPub.Encapsulate()
 	defer clear(pqShared)
 
@@ -186,7 +190,7 @@ func SealQuantum256(
 	ephPubBytes := ephPriv.PublicKey().Bytes()
 	recipHash := ComputeRecipientKeyHash(recipientMLKEMPub.Bytes(), recipientECDHPub.Bytes())
 
-	key32, err := DeriveHybrid256Key(pqShared, classicalShared, mlkemCT, ephPubBytes, recipHash[:], sender.V2PublicKeyID, aad)
+	key32, err := DeriveHybrid256Key(pqShared, classicalShared, mlkemCT, ephPubBytes, recipHash[:], senderKeyID, aad)
 	if err != nil {
 		return nil, err
 	}
@@ -203,7 +207,7 @@ func SealQuantum256(
 
 	env := &Quantum256Envelope{
 		Suite:             Quantum256SuiteName,
-		SenderPublicKeyID: sender.V2PublicKeyID,
+		SenderPublicKeyID: senderKeyID,
 		RecipientKeyHash:  base64.RawURLEncoding.EncodeToString(recipHash[:]),
 		EphemeralECDHPub:  base64.RawURLEncoding.EncodeToString(ephPubBytes),
 		MLKEMCiphertext:   base64.RawURLEncoding.EncodeToString(mlkemCT),

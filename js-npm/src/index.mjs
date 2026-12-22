@@ -224,11 +224,24 @@ export function sha256DomainDigest(domain, payload) {
   return crypto.createHash("sha256").update(domainMessageBytes(domain, payload)).digest();
 }
 
+function assertP256KeyObject(keyObj, expectedType) {
+  if (
+    keyObj?.type !== expectedType ||
+    keyObj.asymmetricKeyType !== "ec" ||
+    keyObj.asymmetricKeyDetails?.namedCurve !== "prime256v1"
+  ) {
+    throw new TypeError(
+      `kairos pq256: expected NIST P-256 (prime256v1) ${expectedType} KeyObject`
+    );
+  }
+}
+
 /**
  * Signs SHA-256(domain || 0x00 || payload) with NIST P-256 ECDSA, normalizes s into low-S form
  * (1 <= s <= floor(n/2)), and returns 86 unpadded base64url chars of IEEE P1363 (r || s).
  */
 export function signLowS(domain, payload, privateKey) {
+  assertP256KeyObject(privateKey, "private");
   const msg = domainMessageBytes(domain, payload);
   const raw = crypto.sign("sha256", msg, {
     key: privateKey,
@@ -248,7 +261,7 @@ export function signLowS(domain, payload, privateKey) {
 
 /**
  * Verifies a canonical 86-char low-S P-256 signature over SHA-256(domain || 0x00 || payload).
- * Strictly rejects high-S signatures (s > floor(n/2)), empty/NUL domains, and off-curve keys.
+ * Strictly rejects high-S signatures (s > floor(n/2)), empty/NUL domains, non-P-256 keys, and off-curve keys.
  */
 export function verifyLowS(domain, payload, publicKeyOrV2Id, signatureB64) {
   try {
@@ -260,9 +273,8 @@ export function verifyLowS(domain, payload, publicKeyOrV2Id, signatureB64) {
       typeof publicKeyOrV2Id === "string"
         ? fromV2PublicKeyID(publicKeyOrV2Id)
         : publicKeyOrV2Id;
-    if (!pub || !pub.keyObject) {
-      return false;
-    }
+    const keyObj = pub?.keyObject;
+    assertP256KeyObject(keyObj, "public");
     const raw = decodeStrictBase64Url(signatureB64, 64);
     const r = bytesToBigInt(raw.subarray(0, 32));
     const s = bytesToBigInt(raw.subarray(32, 64));
@@ -273,7 +285,7 @@ export function verifyLowS(domain, payload, publicKeyOrV2Id, signatureB64) {
     return crypto.verify(
       "sha256",
       msg,
-      { key: pub.keyObject, dsaEncoding: "ieee-p1363" },
+      { key: keyObj, dsaEncoding: "ieee-p1363" },
       raw
     );
   } catch {
@@ -382,6 +394,9 @@ export function deriveHybrid256Key(
   senderKeyId,
   aad
 ) {
+  if (typeof senderKeyId !== "string" || typeof aad !== "string") {
+    throw new TypeError("kairos quantum256: senderKeyId and aad must be strings");
+  }
   const pq = toBytes(pqSecret);
   const cl = toBytes(classicalSecret);
   if (pq.length !== 32 || cl.length !== 32) {
@@ -394,8 +409,8 @@ export function deriveHybrid256Key(
     toBytes(mlkemCT),
     toBytes(ephPubBytes),
     toBytes(recipHash),
-    String(senderKeyId),
-    String(aad)
+    senderKeyId,
+    aad
   );
   const key = crypto.createHash("sha3-256").update(framed).digest();
   framed.fill(0);
@@ -454,7 +469,7 @@ function trailingZeros(n) {
 
 export class MerkleAuditLog {
   constructor(maxLeaves = MAX_LEAVES) {
-    if (!Number.isInteger(maxLeaves) || maxLeaves < 1 || maxLeaves > MAX_LEAVES) {
+    if (!Number.isSafeInteger(maxLeaves) || maxLeaves < 1 || maxLeaves > MAX_LEAVES) {
       throw new RangeError(`kairos merkle: maxLeaves must be in [1, ${MAX_LEAVES}]`);
     }
     this.maxLeaves = maxLeaves;
@@ -488,7 +503,7 @@ export class MerkleAuditLog {
   }
 
   rootAt(treeSize) {
-    if (!Number.isInteger(treeSize) || treeSize < 0 || treeSize > this.size) {
+    if (!Number.isSafeInteger(treeSize) || treeSize < 0 || treeSize > this.size) {
       throw new RangeError("kairos merkle: invalid treeSize");
     }
     if (treeSize === 0) return emptyTreeRoot();
@@ -496,10 +511,10 @@ export class MerkleAuditLog {
   }
 
   generateInclusionProof(leafIndex, treeSize = this.size) {
-    if (!Number.isInteger(treeSize) || treeSize <= 0 || treeSize > this.size) {
+    if (!Number.isSafeInteger(treeSize) || treeSize <= 0 || treeSize > this.size) {
       throw new RangeError("kairos merkle: invalid treeSize");
     }
-    if (!Number.isInteger(leafIndex) || leafIndex < 0 || leafIndex >= treeSize) {
+    if (!Number.isSafeInteger(leafIndex) || leafIndex < 0 || leafIndex >= treeSize) {
       throw new RangeError("kairos merkle: leafIndex out of bounds");
     }
     const hashes = [];
@@ -508,7 +523,7 @@ export class MerkleAuditLog {
   }
 
   generateConsistencyProof(oldSize, newSize = this.size) {
-    if (!Number.isInteger(oldSize) || !Number.isInteger(newSize) || oldSize < 0 || oldSize > newSize || newSize > this.size) {
+    if (!Number.isSafeInteger(oldSize) || !Number.isSafeInteger(newSize) || oldSize < 0 || oldSize > newSize || newSize > this.size) {
       throw new RangeError("kairos merkle: invalid consistency sizes");
     }
     if (oldSize === 0 || oldSize === newSize) {
@@ -570,105 +585,132 @@ export class MerkleAuditLog {
 }
 
 export function verifyInclusionProofByHash(proof, leafHash, expectedRoot) {
-  if (!proof || !Array.isArray(proof.hashes)) return false;
-  const { leafIndex, treeSize, hashes } = proof;
-  if (!Number.isInteger(treeSize) || treeSize <= 0 || !Number.isInteger(leafIndex) || leafIndex < 0 || leafIndex >= treeSize) {
+  try {
+    if (!proof || !Array.isArray(proof.hashes)) return false;
+    const { leafIndex, treeSize, hashes } = proof;
+    if (
+      !Number.isSafeInteger(treeSize) ||
+      treeSize <= 0 ||
+      !Number.isSafeInteger(leafIndex) ||
+      leafIndex < 0 ||
+      leafIndex >= treeSize
+    ) {
+      return false;
+    }
+    if (hashes.length > MAX_PROOF_HASHES) return false;
+    const lh = toBytes(leafHash);
+    const er = toBytes(expectedRoot);
+    if (lh.length !== 32 || er.length !== 32) return false;
+
+    let fn = BigInt(leafIndex);
+    let sn = BigInt(treeSize) - 1n;
+    let r = lh;
+
+    for (const pRaw of hashes) {
+      if (sn === 0n) return false;
+      const p = toBytes(pRaw);
+      if (p.length !== 32) return false;
+      if ((fn & 1n) === 1n || fn === sn) {
+        r = hashNode(p, r);
+        while ((fn & 1n) === 0n && fn !== 0n) {
+          fn >>= 1n;
+          sn >>= 1n;
+        }
+      } else {
+        r = hashNode(r, p);
+      }
+      fn >>= 1n;
+      sn >>= 1n;
+    }
+    return sn === 0n && crypto.timingSafeEqual(r, er);
+  } catch {
     return false;
   }
-  if (hashes.length > MAX_PROOF_HASHES) return false;
-  const lh = toBytes(leafHash);
-  const er = toBytes(expectedRoot);
-  if (lh.length !== 32 || er.length !== 32) return false;
-
-  let fn = BigInt(leafIndex);
-  let sn = BigInt(treeSize - 1);
-  let r = lh;
-
-  for (const pRaw of hashes) {
-    if (sn === 0n) return false;
-    const p = toBytes(pRaw);
-    if (p.length !== 32) return false;
-    if ((fn & 1n) === 1n || fn === sn) {
-      r = hashNode(p, r);
-      while ((fn & 1n) === 0n && fn !== 0n) {
-        fn >>= 1n;
-        sn >>= 1n;
-      }
-    } else {
-      r = hashNode(r, p);
-    }
-    fn >>= 1n;
-    sn >>= 1n;
-  }
-  return sn === 0n && crypto.timingSafeEqual(r, er);
 }
 
 export function verifyInclusionProof(proof, leafPayload, expectedRoot) {
-  return verifyInclusionProofByHash(proof, hashLeaf(leafPayload), expectedRoot);
+  try {
+    return verifyInclusionProofByHash(proof, hashLeaf(leafPayload), expectedRoot);
+  } catch {
+    return false;
+  }
 }
 
 export function verifyConsistencyProof(proof, oldRoot, newRoot) {
-  if (!proof || !Array.isArray(proof.hashes)) return false;
-  const { oldSize, newSize, hashes } = proof;
-  if (!Number.isInteger(oldSize) || !Number.isInteger(newSize) || oldSize < 0 || oldSize > newSize || hashes.length > MAX_PROOF_HASHES) {
-    return false;
-  }
-  const orBuf = toBytes(oldRoot);
-  const nrBuf = toBytes(newRoot);
-  if (orBuf.length !== 32 || nrBuf.length !== 32) return false;
-
-  if (oldSize === 0) {
-    if (hashes.length !== 0 || !crypto.timingSafeEqual(orBuf, EMPTY_TREE_HASH)) {
+  try {
+    if (!proof || !Array.isArray(proof.hashes)) return false;
+    const { oldSize, newSize, hashes } = proof;
+    if (
+      !Number.isSafeInteger(oldSize) ||
+      !Number.isSafeInteger(newSize) ||
+      oldSize < 0 ||
+      oldSize > newSize ||
+      hashes.length > MAX_PROOF_HASHES
+    ) {
       return false;
     }
-    return newSize !== 0 || crypto.timingSafeEqual(nrBuf, EMPTY_TREE_HASH);
-  }
-  if (oldSize === newSize) {
-    return hashes.length === 0 && crypto.timingSafeEqual(orBuf, nrBuf);
-  }
-  if (hashes.length === 0) return false;
+    const orBuf = toBytes(oldRoot);
+    const nrBuf = toBytes(newRoot);
+    if (orBuf.length !== 32 || nrBuf.length !== 32) return false;
 
-  let fr, sr, startIdx;
-  if ((oldSize & (oldSize - 1)) === 0) {
-    fr = orBuf;
-    sr = orBuf;
-    startIdx = 0;
-  } else {
-    const firstNode = toBytes(hashes[0]);
-    if (firstNode.length !== 32) return false;
-    fr = firstNode;
-    sr = firstNode;
-    startIdx = 1;
-  }
-
-  let fn = BigInt(oldSize - 1);
-  let sn = BigInt(newSize - 1);
-  while ((fn & 1n) === 1n) {
-    fn >>= 1n;
-    sn >>= 1n;
-  }
-
-  for (let i = startIdx; i < hashes.length; i++) {
-    if (sn === 0n) return false;
-    const c = toBytes(hashes[i]);
-    if (c.length !== 32) return false;
-    if ((fn & 1n) === 1n || fn === sn) {
-      fr = hashNode(c, fr);
-      sr = hashNode(c, sr);
-      while ((fn & 1n) === 0n && fn !== 0n) {
-        fn >>= 1n;
-        sn >>= 1n;
+    if (oldSize === 0) {
+      if (hashes.length !== 0 || !crypto.timingSafeEqual(orBuf, EMPTY_TREE_HASH)) {
+        return false;
       }
-    } else {
-      sr = hashNode(sr, c);
+      return newSize !== 0 || crypto.timingSafeEqual(nrBuf, EMPTY_TREE_HASH);
     }
-    fn >>= 1n;
-    sn >>= 1n;
-  }
+    if (oldSize === newSize) {
+      return hashes.length === 0 && crypto.timingSafeEqual(orBuf, nrBuf);
+    }
+    if (hashes.length === 0) return false;
 
-  return (
-    sn === 0n &&
-    crypto.timingSafeEqual(fr, orBuf) &&
-    crypto.timingSafeEqual(sr, nrBuf)
-  );
+    const oldSizeBig = BigInt(oldSize);
+    const newSizeBig = BigInt(newSize);
+
+    let fr, sr, startIdx;
+    if ((oldSizeBig & (oldSizeBig - 1n)) === 0n) {
+      fr = orBuf;
+      sr = orBuf;
+      startIdx = 0;
+    } else {
+      const firstNode = toBytes(hashes[0]);
+      if (firstNode.length !== 32) return false;
+      fr = firstNode;
+      sr = firstNode;
+      startIdx = 1;
+    }
+
+    let fn = oldSizeBig - 1n;
+    let sn = newSizeBig - 1n;
+    while ((fn & 1n) === 1n) {
+      fn >>= 1n;
+      sn >>= 1n;
+    }
+
+    for (let i = startIdx; i < hashes.length; i++) {
+      if (sn === 0n) return false;
+      const c = toBytes(hashes[i]);
+      if (c.length !== 32) return false;
+      if ((fn & 1n) === 1n || fn === sn) {
+        fr = hashNode(c, fr);
+        sr = hashNode(c, sr);
+        while ((fn & 1n) === 0n && fn !== 0n) {
+          fn >>= 1n;
+          sn >>= 1n;
+        }
+      } else {
+        sr = hashNode(sr, c);
+      }
+      fn >>= 1n;
+      sn >>= 1n;
+    }
+
+    return (
+      sn === 0n &&
+      crypto.timingSafeEqual(fr, orBuf) &&
+      crypto.timingSafeEqual(sr, nrBuf)
+    );
+  } catch {
+    return false;
+  }
 }

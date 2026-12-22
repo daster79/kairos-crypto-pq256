@@ -35,16 +35,17 @@ cat <<EOF
   # Authenticate once (if needed):
   gh auth login
 
-  # Create public MIT repository and push local main + release tag:
+  # Create public MIT repository and push local main + release tags (root + Go submodule):
   gh repo create ${GITHUB_ORG}/${REPO_NAME} \\
     --public \\
-    --description "Zero-dependency MIT Hybrid Post-Quantum (ML-KEM-1024 + P-256) envelope, ARMv8.2 HW SHA-256 (>12 GiB/s), Canonical Key ID v2, and 1M-leaf RFC 6962 Merkle Audit Engine" \\
+    --description "Zero-dependency MIT Hybrid Post-Quantum (ML-KEM-1024 + P-256) envelope, ARMv8-A FEAT_SHA256 HW SHA-256 (>12 GiB/s), Canonical Key ID v2, and 1M-leaf RFC 6962 Merkle Audit Engine" \\
     --source "${REPO_ROOT}" \\
     --remote origin \\
     --push
 
   git tag -a v${VERSION} -m "kairos-crypto-pq256 v${VERSION} (MIT initial public release)"
-  git push origin v${VERSION}
+  git tag -a go/v${VERSION} -m "kairos-crypto-pq256 Go module go/v${VERSION} (MIT initial public release)"
+  git push origin v${VERSION} go/v${VERSION}
 
 ------------------------------------------------------------------------
  2. npm Registry (Public Package: ${REPO_NAME})
@@ -66,17 +67,19 @@ cat <<EOF
   # Authenticate once (if needed):
   huggingface-cli login
 
-  # Create public repository (dataset or model card repo) and upload:
-  huggingface-cli repo create ${REPO_NAME} --type dataset --yes
-  cp "${REPO_ROOT}/HUGGINGFACE_CARD.md" /tmp/kairos_hf_README.md
-  huggingface-cli upload ${HF_REPO_ID} "${REPO_ROOT}" . \\
+  # Create public dataset repository under ${HF_REPO_ID}:
+  huggingface-cli repo create ${HF_REPO_ID} --type dataset --yes
+
+  # Stage a clean, tracked-files-only export via git archive (prevents leaking untracked build artifacts):
+  HF_STAGE="\$(mktemp -d)"
+  git -C "${REPO_ROOT}" archive --format=tar HEAD | tar -x -C "\${HF_STAGE}"
+  mv "\${HF_STAGE}/README.md" "\${HF_STAGE}/OVERVIEW.md"
+  cp "\${HF_STAGE}/HUGGINGFACE_CARD.md" "\${HF_STAGE}/README.md"
+
+  huggingface-cli upload ${HF_REPO_ID} "\${HF_STAGE}" . \\
     --repo-type dataset \\
-    --exclude ".git/*" \\
     --commit-message "Release kairos-crypto-pq256 v${VERSION} (MIT)"
-  huggingface-cli upload ${HF_REPO_ID} /tmp/kairos_hf_README.md README.md \\
-    --repo-type dataset \\
-    --commit-message "Set Hugging Face YAML card metadata for v${VERSION}"
-  rm -f /tmp/kairos_hf_README.md
+  rm -rf "\${HF_STAGE}"
 
 ========================================================================
  DRY-RUN COMPLETE — Zero network requests, zero remotes modified.

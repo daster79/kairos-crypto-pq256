@@ -132,7 +132,7 @@ Example collision elimination (verified in `vectors/crypto_test_vectors.json`):
 | Envelope Low-S Signature (`sig`) | Kairos Low-S P-256 | `64 B` | `86` |
 
 Total fixed cryptographic binary overhead per sealed envelope (excluding JSON keys and AAD):
-$$32 + 65 + 1568 + 12 + 16 + 65 + 64 = 1{,}822\text{ B} \quad (\approx 2{,}421\text{ base64url chars before JSON framing})$$
+$$32 + 65 + 1568 + 12 + 16 + 65 + 64 = 1{,}822\text{ B} \quad (2{,}431\text{–}2{,}432\text{ base64url chars before JSON framing})$$
 
 ### 5.2 Recipient Key Hash Derivation
 

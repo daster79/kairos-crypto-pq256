@@ -5,7 +5,7 @@
 # Full reproducible verification and benchmark harness for kairos-crypto-pq256:
 #   1. Clean-room MIT open-source license & IP hygiene audit
 #   2. Go 1.24+ stdlib-only vet, -race unit/adversarial/vector tests, and benchmarks
-#   3. ISO C11 ARMv8.2 HW SHA-256 + portable -DKAIROS_DISABLE_HW scalar fallback (-Wall -Wextra -Werror)
+#   3. ISO C11 ARMv8-A FEAT_SHA256 HW SHA-256 + portable -DKAIROS_DISABLE_HW scalar fallback (-Wall -Wextra -Werror)
 #   4. ISO C++20 1,000,000-leaf RFC 6962 Merkle engine (-O3, ASan/UBSan, and portable scalar fallback)
 #   5. Node.js 20+ zero-dependency js-npm test suite & npm pack dry-run manifest check
 #   6. Cross-language RFC 6962 root parity assertion (JSON vectors == Go == C++20 == Node.js)
@@ -16,12 +16,14 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
 
 cleanup() {
-    rm -f \
+    rm -rf \
         c11-hw-sha256/kairos_sha256_bench \
         c11-hw-sha256/kairos_sha256_bench_scalar \
+        c11-hw-sha256/*.dSYM \
         cpp20-merkle/kairos_merkle_1m \
         cpp20-merkle/kairos_merkle_1m_asan \
-        cpp20-merkle/kairos_merkle_1m_scalar
+        cpp20-merkle/kairos_merkle_1m_scalar \
+        cpp20-merkle/*.dSYM
 }
 trap cleanup EXIT
 
@@ -33,21 +35,28 @@ test -f js-npm/LICENSE && grep -q "MIT License" js-npm/LICENSE
 FORBIDDEN_PATTERNS=(
     'Apache-2\.0'
     'Apache License'
-    '\bting\b'
-    'LicenseRef-Ting'
-    'thermal arbitrage'
-    'rack-share'
-    'cloud-marketplace'
-    'BEGIN PRIVATE KEY'
-    'BEGIN EC PRIVATE KEY'
+    'LicenseRef-'
+    'BEGIN .*PRIVATE KEY'
+    '/Users/'
+    '/home/'
 )
+if [[ -n "${KAIROS_EXTRA_FORBIDDEN_FILE:-}" ]]; then
+    if [[ ! -f "$KAIROS_EXTRA_FORBIDDEN_FILE" ]]; then
+        echo "ERROR: KAIROS_EXTRA_FORBIDDEN_FILE not found: $KAIROS_EXTRA_FORBIDDEN_FILE" >&2
+        exit 1
+    fi
+    while IFS= read -r extra_pat || [[ -n "$extra_pat" ]]; do
+        [[ -z "$extra_pat" || "$extra_pat" == \#* ]] && continue
+        FORBIDDEN_PATTERNS+=("$extra_pat")
+    done < "$KAIROS_EXTRA_FORBIDDEN_FILE"
+fi
 for pat in "${FORBIDDEN_PATTERNS[@]}"; do
     if grep -RInEi --exclude-dir=.git --exclude='verify_all.sh' -- "$pat" .; then
-        echo "ERROR: Forbidden clean-room or legacy-license pattern matched: $pat" >&2
+        echo "ERROR: Forbidden hygiene or legacy-license pattern matched: $pat" >&2
         exit 1
     fi
 done
-echo "PASS: Clean-room MIT hygiene check (0 proprietary leaks, 0 secrets, 0 legacy license tags)."
+echo "PASS: Clean-room MIT hygiene check (0 secret leaks, 0 local paths, 0 legacy license tags)."
 
 echo ""
 echo "========================================================================"
@@ -64,12 +73,12 @@ echo "========================================================================"
 
 echo ""
 echo "========================================================================"
-echo " [3/6] ISO C11 Hardware-Accelerated SHA-256 (ARMv8.2 HW + Scalar Fallback)"
+echo " [3/6] ISO C11 Hardware-Accelerated SHA-256 (ARMv8-A FEAT_SHA256 + Scalar Fallback)"
 echo "========================================================================"
 cc -std=c11 -O3 -Wall -Wextra -Werror -pthread \
     c11-hw-sha256/kairos_sha256_bench.c \
     -o c11-hw-sha256/kairos_sha256_bench
-echo "--- C11 Native Build (ARMv8.2 Crypto Extensions when supported) ---"
+echo "--- C11 Native Build (ARMv8-A Cryptography Extensions FEAT_SHA256 when supported) ---"
 C11_HW_OUT="$(./c11-hw-sha256/kairos_sha256_bench)"
 echo "$C11_HW_OUT"
 
@@ -105,6 +114,10 @@ c++ -std=c++20 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer \
     cpp20-merkle/kairos_merkle_1m.cpp \
     -o cpp20-merkle/kairos_merkle_1m_asan
 ./cpp20-merkle/kairos_merkle_1m_asan --leaves=10000 --inclusion=1000 --consistency=200 --tamper=1000
+CPP_EDGE_OUT="$(./cpp20-merkle/kairos_merkle_1m_asan --leaves=100 --inclusion=2 --consistency=2 --tamper=0)"
+node -e 'const d = JSON.parse(process.argv[1]); if (d.inclusion_proofs_verified !== 2 || d.consistency_proofs_verified !== 2 || d.tamper_trials !== 0 || !Number.isFinite(d.tamper_rejection_pct)) process.exit(1);' "$CPP_EDGE_OUT"
+CPP_ZERO_OUT="$(./cpp20-merkle/kairos_merkle_1m_asan --leaves=100 --inclusion=0 --consistency=0 --tamper=10)"
+node -e 'const d = JSON.parse(process.argv[1]); if (d.inclusion_proofs_verified !== 0 || d.consistency_proofs_verified !== 0 || d.tamper_rejected !== 10) process.exit(1);' "$CPP_ZERO_OUT"
 
 echo "--- C++20 Portable Scalar Fallback (-DKAIROS_DISABLE_HW) ---"
 c++ -std=c++20 -O3 -Wall -Wextra -Werror -pthread -DKAIROS_DISABLE_HW \

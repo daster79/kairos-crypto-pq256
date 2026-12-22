@@ -12,7 +12,7 @@ Modern peer-to-peer compute fabrics, distributed audit logs, and edge/IoT networ
 
 This paper presents **Kairos Crypto PQ-256** (`kairos-crypto-pq256`), a zero-dependency, MIT-licensed specification and polyglot reference implementation addressing all four requirements with standard NIST and IETF primitives:
 
-1. **ARMv8.2 Hardware-Pipelined FIPS 180-4 SHA-256** (`vsha256hq_u32` / `vsha256h2q_u32` / `vsha256su0q_u32` / `vsha256su1q_u32`) with portable ISO C11 fallback, achieving **13.772 GiB/s** (`14,102.7 MiB/s`, **34.20x** vs single-thread scalar C11) and **113.91M RFC 6962 interior nodes/sec** on consumer 8-core ARM64 silicon (Apple M4).
+1. **ARMv8-A Hardware-Pipelined FIPS 180-4 SHA-256 (`FEAT_SHA256`)** (`vsha256hq_u32` / `vsha256h2q_u32` / `vsha256su0q_u32` / `vsha256su1q_u32`) with portable ISO C11 fallback, achieving **13.772 GiB/s** (`14,102.7 MiB/s`, **34.20x** vs single-thread scalar C11) and **113.91M RFC 6962 interior nodes/sec** on consumer 8-core ARM64 silicon (Apple M4).
 2. **Hybrid Post-Quantum Quantum-256 Authenticated Envelopes** combining **NIST FIPS 203 `ML-KEM-1024`** (Category 5) + **ECDH NIST P-256** + an injective length-prefixed **FIPS 202 `SHA3-256`** KEM combiner + **`AES-256-GCM`** + canonical **P-256 Low-S** signatures with mandatory constant-time sender pinning and explicit secret zeroization, achieving **378.33 MB/s Seal** and **280.46 MB/s Open** on 64 KiB payloads in pure Go stdlib.
 3. **Kairos Key ID Spec v2 & Injective `uint32be` Transcript Framing**, providing strict bidirectional interchange between 87-character unpadded base64url `v2PublicKeyId` and 66-character lowercase compressed SEC 1 hex alongside formal delimiter-injection immunity and deterministic SHA-256 anti-Sybil audit bucketing (relative modulo bias $\le 5.421 \times 10^{-16}$).
 4. **RFC 6962 / RFC 9162 Tamper-Evident Merkle Audit Engine** in Go and C++20, building a **1,000,000-leaf** tree in **132.90 ms sequential** (**26.95 ms parallel**), occupying exactly **61.035 MiB** (`1,999,993` hashes), emitting **`640 B` maximum inclusion proofs** verified at **619,411 proofs/sec** in C++20 and **`0 allocs/op` (`1,287 ns/op`)** in Go, with **100.00%** 1-bit tamper rejection.
@@ -41,17 +41,17 @@ We consider a Byzantine network adversary $\mathcal{A}$ with the following capab
 
 ---
 
-## 2. Hardware-Pipelined ARMv8.2 SHA-256 Architecture
+## 2. Hardware-Pipelined ARMv8-A (`FEAT_SHA256`) SHA-256 Architecture
 
 ### 2.1 Why SHA-256 Throughput Is a Systems-Level Bottleneck
 
 Cryptographic hashing underpins every layer of a verifiable compute or transparency infrastructure: leaf hashing, interior Merkle tree compression, deterministic anti-Sybil audit bucketing, and domain-separated signing transcripts. In portable scalar C11, a single SHA-256 64-byte compression block executes 64 sequential message-schedule expansions and 64 dependent round updates (each computing $\Sigma_0, \Sigma_1, \text{Ch}, \text{Maj}$, and modular 32-bit additions), saturating scalar ALU dependency chains at roughly `380–415 MiB/s` per core on modern ARM64 CPUs.
 
-At `412 MiB/s` single-threaded scalar, hashing 1,000,000 64-byte leaves (2 blocks each = 128 MiB) plus 999,999 65-byte RFC 6962 interior nodes (2 blocks each = 128 MiB) requires `~620 ms` of pure compression time before data-structure overhead—pushing real-time audit checkpointing into asynchronous batch queues.
+At `412.3 MiB/s` single-threaded scalar, hashing 1,000,000 64-byte leaves (2 blocks each = 128 MiB) plus 999,999 65-byte RFC 6962 interior nodes (2 blocks each = 128 MiB) requires `~620 ms` of pure compression time before data-structure overhead—pushing real-time audit checkpointing into asynchronous batch queues.
 
-### 2.2 ARMv8.2 Crypto Extensions Pipelining
+### 2.2 ARMv8-A Cryptography Extensions (`FEAT_SHA256`) Pipelining
 
-ARMv8.2-A Cryptography Extensions expose dedicated vector instructions operating directly on 128-bit NEON registers holding four 32-bit state words (`abcd`, `efgh`) and four 32-bit message schedule words (`msg0..msg3`):
+ARMv8-A Cryptography Extensions (`FEAT_SHA256`, enabled by default on Apple Silicon and via `-march=armv8-a+sha2` on Linux `arm64`) expose dedicated vector instructions operating directly on 128-bit NEON registers holding four 32-bit state words (`abcd`, `efgh`) and four 32-bit message schedule words (`msg0..msg3`):
 
 - `vsha256su0q_u32(w0, w1)` and `vsha256su1q_u32(tmp, w2, w3)` execute the full $\sigma_0$/$\sigma_1$ FIPS 180-4 message-schedule recurrence for 4 rounds simultaneously.
 - `vsha256hq_u32(abcd, efgh, wk)` and `vsha256h2q_u32(efgh, abcd, wk)` advance the SHA-256 compression state by **4 full rounds per instruction pair**, fusing $\Sigma_0$, $\Sigma_1$, $\text{Ch}$, and $\text{Maj}$ in dedicated silicon pipelines.
@@ -63,7 +63,7 @@ Every RFC 6962 interior node hashes exactly 65 bytes (`0x01 || left[32] || right
 - Block 0: `0x01 || left[0..31] || right[0..30]`
 - Block 1: `right[31] || 0x80 || 0x00^60 || 0x02 || 0x08`
 
-and invokes the ARMv8.2 hardware compression function twice directly. On Apple M4, this yields **18.74M interior nodes/sec** on 1 core and **113.91M interior nodes/sec** across 8 cores (vs `3.31M` / `16.13M` scalar), collapsing a full 1,000,000-leaf Merkle build to **132.90 ms sequential** and **26.95 ms parallel**—fast enough for inline real-time audit checkpointing.
+and invokes the ARMv8-A `FEAT_SHA256` hardware compression function twice directly. On Apple M4, this yields **18.74M interior nodes/sec** on 1 core and **113.91M interior nodes/sec** across 8 cores (vs `3.31M` / `16.13M` scalar), collapsing a full 1,000,000-leaf Merkle build to **132.90 ms sequential** and **26.95 ms parallel**—fast enough for inline real-time audit checkpointing.
 
 ---
 
@@ -96,10 +96,10 @@ Quantum-256 provides authenticated, recipient-bound, hybrid post-quantum 256-bit
 
 *Proof sketch:* Because `Frame(...)` is injective (Theorem 2), the preimage queried to $\mathcal{H}$ uniquely determines $(ss_{\text{pq}}, ss_{\text{cl}}, ct_{\text{kem}}, pk_e, H_R, \text{sender\_id}, \text{aad})$. To distinguish $K_{\text{aead}}$ from a uniformly random 256-bit key (without breaking AES-256-GCM), $\mathcal{A}$ must query $\mathcal{H}$ on the exact tuple containing **both** $ss_{\text{pq}}$ and $ss_{\text{cl}}$ simultaneously.
 - Against a CRQC adversary that breaks ECDH-P256 ($ss_{\text{cl}}$ recovered), $ss_{\text{pq}}$ remains indistinguishable from uniform under ML-KEM-1024 IND-CCA2 (Fujisaki-Okamoto transform provides implicit pseudorandom rejection on mutated $ct_{\text{kem}}$).
-- Against a classical adversary discovering a hypothetical lattice break in ML-KEM-1024 ($ss_{\text{pq}}$ recovered), $ss_{\text{cl}}$ remains intractable under P-256 ECDLP.
+- Against a classical adversary discovering a hypothetical lattice break in ML-KEM-1024 ($ss_{\text{pq}}$ recovered), distinguishing $K_{\text{aead}}$ remains intractable under the P-256 **Gap-Diffie-Hellman (GDH)** assumption (matching Theorem 1; even with access to a decapsulation/DDH-style oracle, $\mathcal{A}$ cannot compute $ss_{\text{cl}}$ to query $\mathcal{H}$).
 - Binding $(ct_{\text{kem}}, pk_e, H_R, \text{sender\_id}, \text{aad})$ inside $\mathcal{H}$ prevents ciphertext re-keying, unknown-key-share (UKS), and cross-context key substitution attacks. $\square$
 
-**Defense-in-Depth Sign-Before-Decapsulate:** `OpenQuantum256` requires a non-empty pinned `expectedSenderPublicKeyID` verified in constant time, verifies $H_R$ in constant time, and verifies the canonical Low-S sender signature **before** executing `ML-KEM-1024.Decapsulate` or `ECDH`. Thus, unauthenticated network peers cannot submit chosen ciphertexts to the recipient's decapsulation oracle.
+**Defense-in-Depth Sign-Before-Decapsulate (Classical vs. Post-Quantum CCA2):** `OpenQuantum256` requires a non-empty pinned `expectedSenderPublicKeyID` verified in constant time, verifies $H_R$ in constant time, and verifies the canonical P-256 Low-S sender signature **before** executing `ML-KEM-1024.Decapsulate` or `ECDH`. Against classical adversaries, this stops unauthenticated network peers from submitting chosen-ciphertext probes to the decapsulation oracle. Against an active CRQC adversary capable of forging classical P-256 signatures, IND-CCA2 confidentiality does **not** depend on the outer signature—it rests directly on **ML-KEM-1024 Fujisaki-Okamoto (FO) implicit rejection**, the injective **SHA3-256** hybrid KEM combiner, and **AES-256-GCM** authenticated decryption.
 
 ### 3.3 Exact Wire Overhead Analysis
 
@@ -151,7 +151,7 @@ Modeling SHA-256 as a uniform pseudorandom function over $\{0,1\}^{256}$, the fi
 
 ### 5.1 Second-Preimage Resistance
 
-By prepending `0x00` to every leaf payload and `0x01` to every 64-byte concatenation of child hashes (`HashLeaf(d) = SHA-256(0x00 || d)`, `HashNode(L, R) = SHA-256(0x01 || L || R)`), the input domains of leaves and interior nodes are strictly disjoint. A forged leaf payload equal to $L \| R$ or $\texttt{0x01} \| L \| R$ hashes `0x00 || L || R` or `0x00 || 0x01 || L || R`, requiring a SHA-256 collision ($2^{128}$ work) to match `HashNode(L, R)`.
+By prepending `0x00` to every leaf payload and `0x01` to every 64-byte concatenation of child hashes (`HashLeaf(d) = SHA-256(0x00 || d)`, `HashNode(L, R) = SHA-256(0x01 || L || R)`), the input domains of leaves and interior nodes are strictly disjoint. Forging a leaf whose `HashLeaf(d)` matches a fixed existing interior node `HashNode(L, R)` (e.g., submitting $L \| R$ or $\texttt{0x01} \| L \| R$ as a leaf payload) requires finding a SHA-256 **second preimage** ($2^{256}$ classical work / $2^{128}$ quantum work via Grover's algorithm). Even if an adversary freely chooses both preimages to manufacture a cross-domain collision $\text{HashLeaf}(d) = \text{HashNode}(L, R)$, doing so requires a full SHA-256 **collision** ($2^{128}$ classical work).
 
 ### 5.2 Exact Space & Amortized Time Theorems
 
@@ -175,9 +175,9 @@ All measurements below were captured locally via `bash scripts/verify_all.sh` on
 | Subsystem / Benchmark | Implementation | Exact Measured Result | Complexity / Footprint |
 | --- | --- | --- | --- |
 | SHA-256 (1T Scalar Baseline) | C11 (`-O3`) | `412.3 MiB/s` (`0.403 GiB/s`) | Portable fallback |
-| SHA-256 (1T ARMv8.2 HW) | C11 (`vsha256*`) | **`2,301.9 MiB/s` (`2.248 GiB/s`)** | **`5.58x`** vs 1T scalar |
-| SHA-256 (4T ARMv8.2 HW) | C11 (`vsha256*`) | **`8,726.8 MiB/s` (`8.522 GiB/s`)** | 4-thread barrier |
-| SHA-256 (8T ARMv8.2 HW) | C11 (`vsha256*`) | **`14,102.7 MiB/s` (`13.772 GiB/s`)** | **`34.20x`** vs 1T scalar |
+| SHA-256 (1T ARMv8-A `FEAT_SHA256`) | C11 (`vsha256*`) | **`2,301.9 MiB/s` (`2.248 GiB/s`)** | **`5.58x`** vs 1T scalar |
+| SHA-256 (4T ARMv8-A `FEAT_SHA256`) | C11 (`vsha256*`) | **`8,726.8 MiB/s` (`8.522 GiB/s`)** | 4-thread barrier |
+| SHA-256 (8T ARMv8-A `FEAT_SHA256`) | C11 (`vsha256*`) | **`14,102.7 MiB/s` (`13.772 GiB/s`)** | **`34.20x`** vs 1T scalar |
 | RFC 6962 Interior Node (8T HW) | C11 (`0x01\|\|L\|\|R`) | **`113.91M nodes/sec`** | `18.74M/s` 1T HW |
 | 1M-Leaf Merkle Build (Sequential) | C++20 + HW SHA-256 | **`132.90 ms`** (`7.52M leaves/sec`) | `61.035 MiB` (`1,999,993` hashes) |
 | 1M-Leaf Merkle Build (Parallel 8T) | C++20 + HW SHA-256 | **`26.95 ms`** (`37.10M leaves/sec`) | Exact root parity w/ seq |

@@ -13,10 +13,10 @@ Running `bash scripts/verify_all.sh` executes every test, sanitizer, cross-langu
 | Gate | Component / Runtime | Compiler / Flags | Verification Coverage | Result |
 | --- | --- | --- | --- | --- |
 | **[1/6]** | Clean-Room MIT Hygiene | `grep -RInEi` | MIT license intact, `0` legacy license strings, `0` private IP or secret leaks | **PASS** |
-| **[2/6]** | Go 1.24+ Reference (`go/`) | `go vet`, `go test -v -race -count=1`, `-benchmem` | 16 test suites (unit, adversarial tamper, 1,000-envelope nonce, race, JSON vectors) + 14 benchmarks | **PASS** |
-| **[3/6]** | C11 HW SHA-256 (`c11-hw-sha256/`) | `-std=c11 -O3 -Wall -Wextra -Werror -pthread` (+ `-DKAIROS_DISABLE_HW`) | Triple NIST FIPS 180-4 KATs, streaming chunk parity, 4 KiB HW-vs-scalar parity, RFC 6962 fast-path parity, 1T/4T/8T sweep | **PASS** |
-| **[4/6]** | C++20 1M Merkle (`cpp20-merkle/`) | `-std=c++20 -O3 -Wall -Wextra -Werror -pthread` + ASan/UBSan + `-DKAIROS_DISABLE_HW` | 1,000,000-leaf seq+par build, 10,000 inclusion proofs, 1,000 consistency proofs, 1,000 1-bit tamper trials, ASan/UBSan clean | **PASS** |
-| **[5/6]** | Node.js / TS (`js-npm/`) | `node --test`, `npm pack --dry-run` | 6 test suites verifying all JSON vectors + Low-S sign/verify + High-S/tamper/fork rejection + tarball check | **PASS** |
+| **[2/6]** | Go 1.24+ Reference (`go/`) | `go vet`, `go test -v -race -count=1`, `-benchmem` | 17 top-level `Test*` suites (unit, adversarial tamper, 1,000-envelope nonce, race, JSON vectors) + 14 benchmarks | **PASS** |
+| **[3/6]** | C11 HW SHA-256 (`c11-hw-sha256/`) | `-std=c11 -O3 -Wall -Wextra -Werror -pthread` (+ `-DKAIROS_DISABLE_HW`; `-march=armv8-a+sha2` on Linux `arm64`) | Triple NIST FIPS 180-4 KATs, streaming chunk parity, ctx zeroization, 4 KiB HW-vs-scalar parity, RFC 6962 fast-path parity, 1T/4T/8T sweep | **PASS** |
+| **[4/6]** | C++20 1M Merkle (`cpp20-merkle/`) | `-std=c++20 -O3 -Wall -Wextra -Werror -pthread` + ASan/UBSan + `-DKAIROS_DISABLE_HW` | 1,000,000-leaf seq+par build, 10,000 inclusion proofs, 1,000 consistency proofs, 1,000 1-bit tamper trials, edge-flag guards, ASan/UBSan clean | **PASS** |
+| **[5/6]** | Node.js / TS (`js-npm/`) | `node --test`, `npm pack --dry-run` | 9 test suites verifying all JSON vectors, Low-S/High-S, strict P-256 curve guard, >`2^32` BigInt consistency proofs, unsafe-int & malformed-proof fail-closed checks, tarball check | **PASS** |
 | **[6/6]** | Cross-Language Parity | JSON == Go == C++20 == Node.js | Bit-for-bit 256-bit RFC 6962 root(100) match (`20faa2604d9bd7c1...5a2e4922`) | **PASS** |
 
 ---
@@ -27,7 +27,7 @@ Running `bash scripts/verify_all.sh` executes every test, sanitizer, cross-langu
 - **KAT 0 (Empty string / RFC 6962 Empty Root):** `SHA-256("")` = `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855`
 - **KAT 1 (1-block):** `SHA-256("abc")` = `ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad`
 - **KAT 2 (2-block, 56 bytes):** `SHA-256("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq")` = `248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1`
-- **Streaming Chunk Parity:** Feeding KAT 2 across non-aligned chunk sizes `[1, 7, 13, 19, 16]` bytes matches one-shot output on BOTH scalar and ARMv8.2 HW.
+- **Streaming Chunk Parity & Zeroization:** Feeding KAT 2 across non-aligned chunk sizes `[1, 7, 13, 19, 16]` bytes matches one-shot output on BOTH scalar and ARMv8-A `FEAT_SHA256` HW, and verifies `kairos_sha256_final_with_fn` clears `ctx` state and tail buffers via volatile writes.
 - **4 KiB Differential Parity:** `kairos_sha256_compress_hw` matches `kairos_sha256_compress_scalar` byte-for-byte on a 4,096-byte multi-block buffer and produces identical stream tag `34b476e8` across native and `-DKAIROS_DISABLE_HW` builds.
 - **RFC 6962 Fast-Path Parity:** Stack-optimized `kairos_sha256_merkle_leaf` (all payload lengths `0..256 B`) and 2-block `kairos_sha256_merkle_node` (`65 B`) match general scalar SHA-256 byte-for-byte.
 
@@ -62,14 +62,14 @@ Running `bash scripts/verify_all.sh` executes every test, sanitizer, cross-langu
 
 ## 3. Exact Locally Measured Benchmark Results (Apple M4)
 
-### 3.1 C11 ARMv8.2 Hardware SHA-256 vs Portable Scalar Fallback
+### 3.1 C11 ARMv8-A Cryptography Extensions (`FEAT_SHA256`) vs Portable Scalar Fallback
 
 | Benchmark Mode | 1T Throughput | 4T Throughput | 8T Throughput | Speedup vs 1T Scalar | RFC 6962 Nodes (1T / 8T) |
 | --- | --- | --- | --- | --- | --- |
-| **ARMv8.2 HW (`vsha256*`)** | `2,301.9 MiB/s` (`2.248 GiB/s`) | `8,726.8 MiB/s` (`8.522 GiB/s`) | **`14,102.7 MiB/s` (`13.772 GiB/s`)** | **`5.58x` (1T) / `34.20x` (8T)** | **`18.74M/s` / `113.91M/s`** |
-| **Portable Scalar (`-DKAIROS_DISABLE_HW`)** | `412.2 MiB/s` (`0.403 GiB/s`) | `1,566.7 MiB/s` (`1.530 GiB/s`) | `1,806.2 MiB/s` (`1.764 GiB/s`) | `1.00x` (baseline) | `3.31M/s` / `16.13M/s` |
+| **ARMv8-A `FEAT_SHA256` (`vsha256*`)** | `2,301.9 MiB/s` (`2.248 GiB/s`) | `8,726.8 MiB/s` (`8.522 GiB/s`) | **`14,102.7 MiB/s` (`13.772 GiB/s`)** | **`5.58x` (1T) / `34.20x` (8T)** | **`18.74M/s` / `113.91M/s`** |
+| **Portable Scalar (`-DKAIROS_DISABLE_HW`)** | `412.3 MiB/s` (`0.403 GiB/s`) | `1,566.7 MiB/s` (`1.530 GiB/s`) | `1,806.2 MiB/s` (`1.764 GiB/s`) | `1.00x` (baseline) | `3.31M/s` / `16.13M/s` |
 
-### 3.2 C++20 1,000,000-Leaf RFC 6962 Merkle Engine (`-O3`, ARMv8.2 HW Active)
+### 3.2 C++20 1,000,000-Leaf RFC 6962 Merkle Engine (`-O3`, ARMv8-A `FEAT_SHA256` Active)
 
 | Metric | Measured Value | Exact Formula / Verification |
 | --- | --- | --- |
@@ -80,7 +80,7 @@ Running `bash scripts/verify_all.sh` executes every test, sanitizer, cross-langu
 | Parallel build (8T) | **`26.95 ms`** (`37,100,761 leaves/sec`) | Exact root parity w/ sequential |
 | 10,000 inclusion proofs (gen + verify) | **`16.14 ms`** (`619,411 proofs/sec`) | Max `20` hashes = **`640 B`** (avg `639.3 B`) |
 | 1,000 consistency proofs (gen + verify) | **`3.09 ms`** (`323,978 proofs/sec`) | Max `21` hashes = `672 B` |
-| 1,000 1-bit tamper rejection trials | **`1,000 / 1,000` (`100.00%`)** | Leaf, sibling, root, consistency, fork |
+| 1,000 1-bit tamper rejection trials | **`1,000 / 1,000` (`100.00%`)** | 5 modes: inclusion leaf, inclusion sibling, inclusion root, consistency proof hash, consistency `new_root` |
 
 ### 3.3 Go 1.24+ Stdlib-Only Benchmarks (`go test -bench=. -benchmem -count=1`)
 

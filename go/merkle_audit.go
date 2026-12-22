@@ -279,8 +279,8 @@ func (l *MerkleAuditLog) TreeHead(timestampUnix int64) SignedTreeHead {
 // SignTreeHead snapshots the current Merkle tree head and signs it with the provided P-256 Low-S identity.
 // Signing is performed outside the log lock so concurrent readers and writers are never blocked.
 func (l *MerkleAuditLog) SignTreeHead(signer *Identity, timestampUnix int64) (*SignedTreeHead, error) {
-	if signer == nil || signer.PrivateKey == nil || signer.V2PublicKeyID == "" {
-		return nil, ErrMerkleInvalidSigner
+	if _, err := resolveSignerV2PublicKeyID(signer); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrMerkleInvalidSigner, err)
 	}
 	sth := l.TreeHead(timestampUnix)
 	if err := SignTreeHead(&sth, signer); err != nil {
@@ -290,19 +290,22 @@ func (l *MerkleAuditLog) SignTreeHead(signer *Identity, timestampUnix int64) (*S
 }
 
 // SignTreeHead signs an existing SignedTreeHead in-place using a canonical NIST P-256 Low-S key.
+// If signer.V2PublicKeyID is empty, it is derived cleanly from signer.PrivateKey.PublicKey;
+// if populated with a mismatched key ID, SignTreeHead fails closed with ErrMerkleInvalidSigner.
 func SignTreeHead(sth *SignedTreeHead, signer *Identity) error {
 	if sth == nil {
 		return errors.New("kairos merkle: nil SignedTreeHead")
 	}
-	if signer == nil || signer.PrivateKey == nil || signer.V2PublicKeyID == "" {
-		return ErrMerkleInvalidSigner
+	signerKeyID, err := resolveSignerV2PublicKeyID(signer)
+	if err != nil {
+		return fmt.Errorf("%w: %v", ErrMerkleInvalidSigner, err)
 	}
 	transcript := sthTranscript(sth)
 	sig, err := SignLowS(MerkleSTHDomain, transcript[:], signer.PrivateKey)
 	if err != nil {
 		return fmt.Errorf("kairos merkle: sign tree head: %w", err)
 	}
-	sth.SignerPublicKeyID = signer.V2PublicKeyID
+	sth.SignerPublicKeyID = signerKeyID
 	sth.SignatureLowSB64 = sig
 	return nil
 }

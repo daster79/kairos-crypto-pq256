@@ -2,9 +2,9 @@
 // Copyright 2026 Kairos Rails Cryptography Contributors
 //
 // Kairos C++20 RFC 6962 / RFC 9162 1,000,000-Leaf Tamper-Evident Merkle Audit Engine
-// Zero external dependencies; leverages Kairos ARMv8.2 Hardware SHA-256 (with scalar fallback).
+// Zero external dependencies; leverages ARMv8-A Cryptography Extensions (FEAT_SHA256) with scalar fallback.
 //
-// Compile & run:
+// Compile & run (on Linux arm64, add -march=armv8-a+sha2 to enable FEAT_SHA256):
 //   c++ -std=c++20 -O3 -Wall -Wextra -Werror -pthread kairos_merkle_1m.cpp -o kairos_merkle_1m && ./kairos_merkle_1m
 // Quick ASan/UBSan verification:
 //   c++ -std=c++20 -O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -Wall -Wextra -Werror -pthread \
@@ -573,11 +573,15 @@ int main(int argc, char** argv) {
     uint64_t total_inc_hashes = 0;
     std::vector<uint64_t> sample_indices;
     sample_indices.reserve(static_cast<size_t>(num_inclusion));
-    sample_indices.push_back(0);
-    sample_indices.push_back(1);
-    sample_indices.push_back(num_leaves / 2 - 1);
-    sample_indices.push_back(num_leaves / 2);
-    sample_indices.push_back(num_leaves - 1);
+    const std::array<uint64_t, 5> boundary_indices = {
+        0, 1, num_leaves / 2 - 1, num_leaves / 2, num_leaves - 1
+    };
+    for (uint64_t bi : boundary_indices) {
+        if (sample_indices.size() >= static_cast<size_t>(num_inclusion)) {
+            break;
+        }
+        sample_indices.push_back(bi);
+    }
     uint64_t rng = 0x243f6a8885a308d3ULL;
     while (sample_indices.size() < static_cast<size_t>(num_inclusion)) {
         rng ^= rng << 13;
@@ -604,16 +608,23 @@ int main(int argc, char** argv) {
     }
     const double inc_total_ms =
         std::chrono::duration<double, std::milli>(clock::now() - t_inc_start).count();
-    const double inc_proofs_per_sec = static_cast<double>(num_inclusion) / (inc_total_ms * 1e-3);
+    const uint64_t inc_count = static_cast<uint64_t>(sample_indices.size());
+    const double inc_proofs_per_sec =
+        (inc_count > 0) ? (static_cast<double>(inc_count) / std::max(inc_total_ms * 1e-3, 1e-9)) : 0.0;
 
     // 4. Consistency proofs benchmark (generate + verify across power-of-two and odd boundaries).
     std::vector<std::pair<uint64_t, uint64_t>> cons_pairs;
     cons_pairs.reserve(static_cast<size_t>(num_consistency));
-    cons_pairs.emplace_back(1, num_leaves);
-    if (num_leaves > 524288) cons_pairs.emplace_back(524288, num_leaves);
-    if (num_leaves > 65536) cons_pairs.emplace_back(65536, num_leaves);
-    cons_pairs.emplace_back(num_leaves / 2, num_leaves);
-    cons_pairs.emplace_back(num_leaves - 1, num_leaves);
+    auto push_cons_pair = [&](uint64_t a, uint64_t b) {
+        if (cons_pairs.size() < static_cast<size_t>(num_consistency) && a >= 1 && a < b && b <= num_leaves) {
+            cons_pairs.emplace_back(a, b);
+        }
+    };
+    push_cons_pair(1, num_leaves);
+    if (num_leaves > 524288) push_cons_pair(524288, num_leaves);
+    if (num_leaves > 65536) push_cons_pair(65536, num_leaves);
+    push_cons_pair(num_leaves / 2, num_leaves);
+    push_cons_pair(num_leaves - 1, num_leaves);
     while (cons_pairs.size() < static_cast<size_t>(num_consistency)) {
         rng ^= rng << 13;
         rng ^= rng >> 7;
@@ -651,15 +662,21 @@ int main(int argc, char** argv) {
     }
     const double cons_total_ms =
         std::chrono::duration<double, std::milli>(clock::now() - t_cons_start).count();
-    const double cons_proofs_per_sec = static_cast<double>(num_consistency) / (cons_total_ms * 1e-3);
+    const uint64_t cons_count = static_cast<uint64_t>(cons_pairs.size());
+    const double cons_proofs_per_sec =
+        (cons_count > 0) ? (static_cast<double>(cons_count) / std::max(cons_total_ms * 1e-3, 1e-9)) : 0.0;
 
-    // 5. 1-bit tamper rejection torture test (inclusion leaf bit, sibling hash bit, root bit,
-    //    consistency proof bit, consistency old/new root bit).
+    // 5. 1-bit tamper rejection torture test across 5 distinct bit-flip modes:
+    //    mode 0: inclusion leaf payload bit, mode 1: inclusion sibling hash bit,
+    //    mode 2: inclusion expected root bit, mode 3: consistency proof hash bit,
+    //    mode 4: consistency new_root bit.
     uint64_t tamper_rejected = 0;
     for (uint64_t t = 0; t < num_tamper; ++t) {
         const uint64_t mode = t % 5;
         if (mode < 3) {
-            const uint64_t idx = sample_indices[static_cast<size_t>(t % sample_indices.size())];
+            const uint64_t idx = sample_indices.empty()
+                ? (t % num_leaves)
+                : sample_indices[static_cast<size_t>(t % sample_indices.size())];
             if (!par_tree.generate_inclusion_proof(idx, num_leaves, inc_proof)) {
                 return 1;
             }
@@ -681,7 +698,12 @@ int main(int argc, char** argv) {
             }
             tamper_rejected++;
         } else {
-            const auto& [old_sz, new_sz] = cons_pairs[static_cast<size_t>(t % cons_pairs.size())];
+            const uint64_t old_sz = cons_pairs.empty()
+                ? (1ULL + (t % (num_leaves - 1)))
+                : cons_pairs[static_cast<size_t>(t % cons_pairs.size())].first;
+            const uint64_t new_sz = cons_pairs.empty()
+                ? num_leaves
+                : cons_pairs[static_cast<size_t>(t % cons_pairs.size())].second;
             kairos::Hash32 old_r{}, new_r{};
             if (!par_tree.root_at(old_sz, old_r) || !par_tree.root_at(new_sz, new_r)) {
                 return 1;
@@ -708,7 +730,13 @@ int main(int argc, char** argv) {
     const size_t total_nodes = par_tree.total_stored_nodes();
     const size_t ram_bytes = par_tree.memory_bytes();
     const double avg_inc_bytes =
-        (static_cast<double>(total_inc_hashes) / static_cast<double>(num_inclusion)) * 32.0;
+        (inc_count > 0)
+            ? (static_cast<double>(total_inc_hashes) / static_cast<double>(inc_count)) * 32.0
+            : 0.0;
+    const double tamper_rejection_pct =
+        (num_tamper > 0)
+            ? (static_cast<double>(tamper_rejected) / static_cast<double>(num_tamper)) * 100.0
+            : 0.0;
 
     std::printf(
         "{"
@@ -749,23 +777,23 @@ int main(int argc, char** argv) {
         static_cast<double>(ram_bytes) / (1024.0 * 1024.0),
         seq_build_ms,
         par_build_ms,
-        static_cast<double>(num_leaves) / (seq_build_ms * 1e-3),
-        static_cast<double>(num_leaves) / (par_build_ms * 1e-3),
+        static_cast<double>(num_leaves) / std::max(seq_build_ms * 1e-3, 1e-9),
+        static_cast<double>(num_leaves) / std::max(par_build_ms * 1e-3, 1e-9),
         kairos::to_hex(par_root).c_str(),
         vec100_root_hex.c_str(),
-        static_cast<unsigned long long>(num_inclusion),
+        static_cast<unsigned long long>(inc_count),
         inc_total_ms,
         inc_proofs_per_sec,
         max_inc_hashes,
         max_inc_hashes * 32,
         avg_inc_bytes,
-        static_cast<unsigned long long>(num_consistency),
+        static_cast<unsigned long long>(cons_count),
         cons_total_ms,
         cons_proofs_per_sec,
         max_cons_hashes,
         static_cast<unsigned long long>(num_tamper),
         static_cast<unsigned long long>(tamper_rejected),
-        (static_cast<double>(tamper_rejected) / static_cast<double>(num_tamper)) * 100.0
+        tamper_rejection_pct
     );
     return 0;
 }

@@ -5,7 +5,8 @@
  * Zero external dependencies.
  *
  * Compile-time switches:
- *   -DKAIROS_DISABLE_HW : force portable ISO C11 scalar compression (disables ARMv8.2 crypto)
+ *   -DKAIROS_DISABLE_HW   : force portable ISO C11 scalar compression (disables ARMv8-A FEAT_SHA256)
+ *   -march=armv8-a+sha2   : enable ARMv8-A Cryptography Extensions (FEAT_SHA256) on Linux arm64
  */
 #ifndef KAIROS_SHA256_H
 #define KAIROS_SHA256_H
@@ -23,7 +24,7 @@
 
 #if defined(__aarch64__)
 #if KAIROS_HAS_ARMV8_SHA256
-#define KAIROS_SHA256_ARCH "arm64 (ARMv8.2-Crypto SHA-256 hardware active)"
+#define KAIROS_SHA256_ARCH "arm64 (ARMv8-A FEAT_SHA256 hardware active)"
 #else
 #define KAIROS_SHA256_ARCH "arm64 (portable scalar C11 fallback)"
 #endif
@@ -71,6 +72,14 @@ static inline void kairos_store_be32(uint8_t out[4], uint32_t v) {
 static inline void kairos_sha256_state_to_bytes(const uint32_t st[8], uint8_t out[32]) {
     for (int i = 0; i < 8; ++i) {
         kairos_store_be32(out + (size_t)i * 4u, st[i]);
+    }
+}
+
+/* Volatile byte zeroization barrier so optimizing compilers cannot elide state/buffer cleanup. */
+static inline void kairos_secure_zero(void *ptr, size_t len) {
+    volatile uint8_t *p = (volatile uint8_t *)ptr;
+    while (len--) {
+        *p++ = 0u;
     }
 }
 
@@ -127,7 +136,7 @@ static inline void kairos_sha256_round4_final(
     *efgh = vsha256h2q_u32(*efgh, abcd_cur, tmp);
 }
 
-/* ARMv8.2 Hardware Crypto Extensions SHA-256 block compression (4 rounds per step). */
+/* ARMv8-A Cryptography Extensions (FEAT_SHA256) block compression (4 rounds per step). */
 static inline void kairos_sha256_compress_hw(uint32_t st[8], const uint8_t blk[64]) {
     uint32x4_t abcd_init = vld1q_u32(&st[0]);
     uint32x4_t efgh_init = vld1q_u32(&st[4]);
@@ -247,6 +256,8 @@ static inline void kairos_sha256_final_with_fn(
         compress(ctx->state, tail + 64u);
     }
     kairos_sha256_state_to_bytes(ctx->state, out);
+    kairos_secure_zero(tail, sizeof(tail));
+    kairos_secure_zero(ctx, sizeof(*ctx));
 }
 
 static inline void kairos_sha256_update(kairos_sha256_ctx *ctx, const uint8_t *data, size_t len) {
@@ -285,6 +296,8 @@ static inline void kairos_sha256_with_fn(
         compress(st, tail + 64u);
     }
     kairos_sha256_state_to_bytes(st, out);
+    kairos_secure_zero(tail, sizeof(tail));
+    kairos_secure_zero(st, sizeof(st));
 }
 
 static inline void kairos_sha256(const uint8_t *msg, size_t len, uint8_t out[32]) {
