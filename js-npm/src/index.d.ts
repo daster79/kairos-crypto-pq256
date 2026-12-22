@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Kairos Rails Cryptography Contributors
+/// <reference types="node" />
 
 import type { KeyObject } from "node:crypto";
 

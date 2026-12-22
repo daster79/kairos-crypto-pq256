@@ -55,7 +55,7 @@ jobs:
           const proof: InclusionProof = log.generateInclusionProof(0, 2);
           if (!pub.v2PublicKeyId || !verifyInclusionProof(proof, "leaf-0", log.root())) throw new Error("mismatch");
           EOF
-          npx tsc --strict --noEmit --target ES2022 --module NodeNext --moduleResolution NodeNext check.ts
+          npx tsc --strict --noEmit --target ES2022 --module NodeNext --moduleResolution NodeNext --types node check.ts
           rm -rf "$STAGE"
 
       - name: Publish to npmjs.org
