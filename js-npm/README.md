@@ -11,18 +11,26 @@ Zero-dependency MIT-licensed JavaScript/TypeScript reference implementation of t
 - **Quantum-256 Hybrid KDF Helpers:** `computeRecipientKeyHash` and `deriveHybrid256Key` using FIPS 202 `SHA3-256`.
 - **RFC 6962 / RFC 9162 Merkle Audit Engine:** `hashLeaf` (`0x00 || leaf`), `hashNode` (`0x01 || L || R`), `MerkleAuditLog`, `verifyInclusionProof`, and `verifyConsistencyProof`.
 
-## Quick Start
+## Install
 
-```js
+```bash
+npm install kairos-crypto-pq256
+```
+
+## Quick Start (TypeScript / ESM)
+
+```ts
 import {
   fromCompressedHex,
   verifyLowS,
   frameTranscript,
   MerkleAuditLog,
   verifyInclusionProof,
+  type PublicIdentity,
+  type InclusionProof,
 } from "kairos-crypto-pq256";
 
-const pub = fromCompressedHex(
+const pub: PublicIdentity = fromCompressedHex(
   "02cc6e4197344fd7b7a1bd907e1f7225cdde8630d2da6f2fce009697948fee8fcb"
 );
 console.log(pub.v2PublicKeyId);
@@ -31,7 +39,7 @@ console.log(pub.v2PublicKeyId);
 const log = new MerkleAuditLog();
 log.append("event-0");
 log.append("event-1");
-const proof = log.generateInclusionProof(0, 2);
+const proof: InclusionProof = log.generateInclusionProof(0, 2);
 console.log(verifyInclusionProof(proof, "event-0", log.root())); // true
 ```
 

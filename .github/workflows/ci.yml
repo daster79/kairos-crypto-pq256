@@ -61,3 +61,30 @@ jobs:
 
       - name: Run full 10-gate verification & 7-way parity suite
         run: bash scripts/verify_all.sh
+
+      - name: Verify standalone npm tarball + TypeScript declarations (tsc --strict)
+        run: |
+          STAGE="$(mktemp -d)"
+          npm --prefix js-npm pack --pack-destination "$STAGE"
+          cd "$STAGE"
+          npm init -y >/dev/null
+          npm pkg set type=module
+          npm install --no-audit --no-fund ./kairos-crypto-pq256-*.tgz typescript @types/node
+          cat <<'EOF' > check.ts
+          import {
+            fromCompressedHex,
+            MerkleAuditLog,
+            verifyInclusionProof,
+            type PublicIdentity,
+            type InclusionProof,
+          } from "kairos-crypto-pq256";
+          const pub: PublicIdentity = fromCompressedHex("02cc6e4197344fd7b7a1bd907e1f7225cdde8630d2da6f2fce009697948fee8fcb");
+          const log = new MerkleAuditLog();
+          log.append("leaf-0");
+          log.append("leaf-1");
+          const proof: InclusionProof = log.generateInclusionProof(0, 2);
+          if (!pub.v2PublicKeyId || !verifyInclusionProof(proof, "leaf-0", log.root())) throw new Error("mismatch");
+          EOF
+          npx tsc --strict --noEmit --target ES2022 --module NodeNext --moduleResolution NodeNext check.ts
+          node check.ts
+          rm -rf "$STAGE"

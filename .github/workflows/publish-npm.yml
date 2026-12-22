@@ -1,0 +1,65 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Kairos Rails Cryptography Contributors
+
+name: Publish npm Package (kairos-crypto-pq256)
+
+on:
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish-npm:
+    name: Typecheck, Test & Publish kairos-crypto-pq256 to npm
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          registry-url: "https://registry.npmjs.org"
+
+      - name: Run unit & TypeScript smoke tests
+        run: |
+          cd js-npm && npm test
+          cd ..
+          node js-npm/test/typescript_smoke.ts
+
+      - name: Verify bundled TypeScript declarations (tsc --strict --noEmit)
+        run: |
+          STAGE="$(mktemp -d)"
+          npm --prefix js-npm pack --pack-destination "$STAGE"
+          cd "$STAGE"
+          npm init -y >/dev/null
+          npm pkg set type=module
+          npm install --no-audit --no-fund ./kairos-crypto-pq256-*.tgz typescript @types/node
+          cat <<'EOF' > check.ts
+          import {
+            fromCompressedHex,
+            MerkleAuditLog,
+            verifyInclusionProof,
+            type PublicIdentity,
+            type InclusionProof,
+          } from "kairos-crypto-pq256";
+          const pub: PublicIdentity = fromCompressedHex("02cc6e4197344fd7b7a1bd907e1f7225cdde8630d2da6f2fce009697948fee8fcb");
+          const log = new MerkleAuditLog();
+          log.append("leaf-0");
+          log.append("leaf-1");
+          const proof: InclusionProof = log.generateInclusionProof(0, 2);
+          if (!pub.v2PublicKeyId || !verifyInclusionProof(proof, "leaf-0", log.root())) throw new Error("mismatch");
+          EOF
+          npx tsc --strict --noEmit --target ES2022 --module NodeNext --moduleResolution NodeNext check.ts
+          rm -rf "$STAGE"
+
+      - name: Publish to npmjs.org
+        working-directory: js-npm
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm publish --provenance --access public
