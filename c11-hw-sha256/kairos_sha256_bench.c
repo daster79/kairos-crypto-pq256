@@ -293,7 +293,7 @@ typedef struct {
 
 static void *merkle_node_worker(void *arg_ptr) {
     merkle_worker_arg_t *arg = (merkle_worker_arg_t *)arg_ptr;
-    uint8_t left[32], right[32], out[32];
+    uint8_t left[32], right[32], out[32] = {0};
     for (int i = 0; i < 32; ++i) {
         left[i] = (uint8_t)(i + arg->tid * 7);
         right[i] = (uint8_t)(255 - i - arg->tid * 3);
