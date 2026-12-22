@@ -9,8 +9,13 @@
 [![ISO C++20 1M Merkle](https://img.shields.io/badge/C%2B%2B20-1M%20RFC%206962%20Merkle-00599C.svg)](cpp20-merkle/kairos_merkle_1m.cpp)
 [![Rust Zero-Dep](https://img.shields.io/badge/Rust-zero--dep%20rustc-DEA584.svg)](rust/kairos_crypto_pq256.rs)
 [![Java 21 Zero-Dep](https://img.shields.io/badge/Java%2021-zero--dep%20JDK-ED8B00.svg)](java/KairosCryptoPQ256.java)
-[![Node.js / TS](https://img.shields.io/badge/npm-kairos--crypto--pq256-CB3837.svg)](js-npm/package.json)
+[![Node.js / TS](https://img.shields.io/badge/npm-kairos--crypto--pq256-CB3837.svg)](https://www.npmjs.com/package/kairos-crypto-pq256)
 [![Python 3 Stdlib](https://img.shields.io/badge/Python%203-stdlib%20only-3776AB.svg)](python/kairos_crypto_pq256.py)
+
+> **Package & Release Links:**
+> - **npm (Node.js / TypeScript ESM + `.d.ts`):** https://www.npmjs.com/package/kairos-crypto-pq256 (`npm install kairos-crypto-pq256`)
+> - **Go Module (`go/v0.1.0`):** `go get github.com/daster79/kairos-crypto-pq256/go@v0.1.0`
+> - **GitHub Releases & SHA-256 Checksums (`SHA256SUMS.txt`):** https://github.com/daster79/kairos-crypto-pq256/releases/tag/v0.1.0
 
 `kairos-crypto-pq256` is an open-source, clean-room cryptographic architecture, formal specification, cross-language test vector corpus, and zero-dependency reference implementation across **Go 1.24+**, **ISO C11**, **Hand-Written Assembly (`ARM64 FEAT_SHA256` + `x86_64 SHA-NI`)**, **ISO C++20**, **Rust**, **Java 21**, **Node.js 20+ / TypeScript**, and **Python 3** — verified end-to-end on macOS and Linux CI with **7-way cross-language RFC 6962 root parity**.
 
